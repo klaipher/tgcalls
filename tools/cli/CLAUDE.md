@@ -6,7 +6,7 @@ In-process test harness for tgcalls. See the root `CLAUDE.md` for build instruct
 
 | Version | Implementation | Notes |
 |---|---|---|
-| `14.0.0` | `InstanceV2CompatImpl` | WebRTC PeerConnection speaking V2Impl's channel protocol; interoperates with 7.0.0–13.0.0 and itself (rewritten 2026-10-11, see `submodules/TgVoipWebrtc/CLAUDE.md`) |
+| `14.0.0` | `InstanceV2CompatImpl` | WebRTC PeerConnection speaking V2Impl's channel protocol, in 8.0.0's framing: the server serves it against an `8.0.0` end (see `submodules/TgVoipWebrtc/CLAUDE.md`) |
 | `13.0.0` (default) | `InstanceV2Impl` | Also: 7.0.0, 8.0.0, 9.0.0, 12.0.0 |
 | `11.0.0` | `InstanceV2ReferenceImpl` | Also: 10.0.0. Uses WebRTC PeerConnection |
 | `5.0.0` | `InstanceImpl` (v1) | Also: 2.7.7. Legacy |

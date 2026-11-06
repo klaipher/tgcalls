@@ -438,9 +438,10 @@ DTLS, wire bytes identical to 13.0.0 (`mtproto(RTP)`, `mtproto(0xdcdcdcdc ||
 SCTP)`). Default off. Design record:
 telegram-ios `docs/superpowers/specs/2026-09-16-tgcalls-mtproto-dtls-slot-design.md`.
 
-14.0.0 needs it for more than an A/B: it talks to 13.0.0, which already honours
-the flag, and before 2026-10-11 a 14.0.0 <-> 13.0.0 call under the flag paired
-DTLS with mtproto and failed (`Bad incoming data hash`, no media).
+14.0.0 needs it for more than an A/B: its peer is an `InstanceV2Impl` (8.0.0, or
+13.0.0 under `network_kcp_experiment`), which honours the flag in
+`NativeNetworkingImpl`. A one-sided flag pairs DTLS with mtproto and fails
+(`Bad incoming data hash`, no media).
 
 **Shape.** Two settings that MUST travel together, both from one boolean:
 
