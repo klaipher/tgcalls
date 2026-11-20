@@ -1989,14 +1989,12 @@ public:
 
                 if (_outgoingVideoChannel) {
                     _outgoingVideoChannel->setVideoCapture(nullptr);
+                    _outgoingVideoChannel.reset();
                 }
                 if (_outgoingVideoChannelId) {
                     _contentNegotiationContext->removeOutgoingChannel(_outgoingVideoChannelId.value());
                     _outgoingVideoChannelId.reset();
                 }
-#ifdef WEBRTC_ANDROID
-                _outgoingVideoChannel.reset();
-#endif
 
                 if (_outgoingScreencastChannel) {
                     _outgoingScreencastChannel->setVideoCapture(videoCapture);
@@ -2021,14 +2019,12 @@ public:
 
                 if (_outgoingScreencastChannel) {
                     _outgoingScreencastChannel->setVideoCapture(nullptr);
+                    _outgoingScreencastChannel.reset();
                 }
                 if (_outgoingScreencastChannelId) {
                     _contentNegotiationContext->removeOutgoingChannel(_outgoingScreencastChannelId.value());
                     _outgoingScreencastChannelId.reset();
                 }
-#ifdef WEBRTC_ANDROID
-                _outgoingScreencastChannel.reset();
-#endif
             }
         } else {
             _videoCapture = nullptr;
@@ -2036,10 +2032,12 @@ public:
 
             if (_outgoingVideoChannel) {
                 _outgoingVideoChannel->setVideoCapture(nullptr);
+                _outgoingVideoChannel.reset();
             }
 
             if (_outgoingScreencastChannel) {
                 _outgoingScreencastChannel->setVideoCapture(nullptr);
+                _outgoingScreencastChannel.reset();
             }
 
             if (_outgoingVideoChannelId) {
@@ -2051,10 +2049,6 @@ public:
                 _contentNegotiationContext->removeOutgoingChannel(_outgoingScreencastChannelId.value());
                 _outgoingScreencastChannelId.reset();
             }
-#ifdef WEBRTC_ANDROID
-            _outgoingVideoChannel.reset();
-            _outgoingScreencastChannel.reset();
-#endif
         }
 
         if (_handshakeCompleted) {
