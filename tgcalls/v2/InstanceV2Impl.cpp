@@ -1,5 +1,6 @@
 #include "v2/InstanceV2Impl.h"
 #include "CallAudioWebRtc.h"
+#include "CallLogRedaction.h"
 #include "CallSystemPolicy.h"
 #include "ScreenSharePolicy.h"
 #include "VideoStartBitratePolicy.h"
@@ -1275,7 +1276,7 @@ public:
     }
 
     void sendRawSignalingMessage(std::vector<uint8_t> const &data) {
-        RTC_LOG(LS_INFO) << "sendSignalingMessage: " << std::string(data.begin(), data.end());
+        RTC_LOG(LS_INFO) << "sendSignalingMessage: " << redactForCallLog(std::string(data.begin(), data.end()));
 
         if (_signalingConnection && _signalingEncryptedConnection) {
             switch (_signalingProtocolVersion) {
@@ -1722,7 +1723,7 @@ public:
     }
 
     void processSignalingData(const std::vector<uint8_t> &data) {
-        RTC_LOG(LS_INFO) << "processSignalingData: " << std::string(data.begin(), data.end());
+        RTC_LOG(LS_INFO) << "processSignalingData: " << redactForCallLog(std::string(data.begin(), data.end()));
 
         const auto message = signaling::Message::parse(data);
         if (!message) {

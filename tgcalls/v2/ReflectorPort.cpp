@@ -321,7 +321,7 @@ void ReflectorPort::SendReflectorHello() {
 
     RTC_LOG(LS_WARNING)
     << ToString()
-    << ": REFLECTOR sending ping to " << server_address_.address.ToString();
+    << ": REFLECTOR sending ping to " << server_address_.address.ToSensitiveString();
 
     if (server_address_.proto == cricket::PROTO_TCP) {
         rtc::ByteBufferWriter bufferWriter;
@@ -491,7 +491,7 @@ void ReflectorPort::OnSocketConnect(rtc::AsyncPacketSocket* socket) {
 
         RTC_LOG(LS_INFO)
         << ToString()
-        << ": REFLECTOR " << server_address_.address.ToString() << " is now ready";
+        << ": REFLECTOR " << server_address_.address.ToSensitiveString() << " is now ready";
         
         const auto ipFormat = "reflector-" + std::to_string((uint32_t)serverId_) + "-" + std::to_string(randomTag_) + ".reflector";
         rtc::SocketAddress candidateAddress(ipFormat, server_address_.address.port());
@@ -732,7 +732,7 @@ bool ReflectorPort::HandleIncomingPacket(rtc::AsyncPacketSocket* socket, rtc::Re
 
         RTC_LOG(LS_INFO)
         << ToString()
-        << ": REFLECTOR " << server_address_.address.ToString() << " is now ready";
+        << ": REFLECTOR " << server_address_.address.ToSensitiveString() << " is now ready";
         
         const auto ipFormat = "reflector-" + std::to_string((uint32_t)serverId_) + "-" + std::to_string(randomTag_) + ".reflector";
         rtc::SocketAddress candidateAddress(ipFormat, server_address_.address.port());
