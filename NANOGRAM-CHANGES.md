@@ -84,7 +84,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 
 ### Start bitrate when 1:1 video starts
 - What: `InstanceV2Impl` raises the transport start bitrate to 600 kbps (camera) or 700 kbps (screen share) when outgoing video turns on or its send channel is created for a capture that is on, only if the current estimate is below that; never on renegotiation, never downward. Upstream's `adjustBitratePreferences` sets no start bitrate (InstanceV2ReferenceImpl has it commented out), so official clients start video at the current estimate, which an audio-only phase can collapse to about 90 kbps.
-- Where: `tgcalls/VideoStartBitratePolicy.h` (floors, the per-channel caps `adjustBitratePreferences` sets), `tgcalls/v2/InstanceV2Impl.cpp` (`raiseStartBitrateForOutgoingVideo`, called from `setVideoCapture` and `createNegotiatedChannels`), host test `tests/video_start_bitrate_policy/`.
+- Where: `tgcalls/VideoStartBitratePolicy.h` (floors, the per-channel caps `adjustBitratePreferences` sets), `tgcalls/v2/InstanceV2Impl.cpp` (`raiseStartBitrateForOutgoingVideo`, called from `setVideoCapture` and `createNegotiatedChannels`), host test `tests/video_start_bitrate_policy/` (commit 823e73b).
 - Why: video started at 180p and took 4 s or more to recover on a fast link (WebRTC's initial frame dropper drops frames over 640x480 under a 500 kbps encoder target).
 - Upstream: no. Legacy MediaManager (400/700 kbps) and GroupInstanceCustomImpl (400 kbps) already set a video start bitrate.
 - Sync: keep if upstream still sets no start in InstanceV2Impl; the floors live in one header.
