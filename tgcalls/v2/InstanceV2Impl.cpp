@@ -2,6 +2,7 @@
 #include "CallAudioWebRtc.h"
 #include "CallSystemPolicy.h"
 #include "ScreenSharePolicy.h"
+#include "VideoStartBitratePolicy.h"
 
 #include "LogSinkImpl.h"
 #include "VideoCaptureInterfaceImpl.h"
@@ -25,6 +26,7 @@
 #include "system_wrappers/include/field_trial.h"
 #include "api/video/builtin_video_bitrate_allocator_factory.h"
 #include "call/call.h"
+#include "api/transport/bitrate_settings.h"
 #include "api/call/audio_sink.h"
 #include "modules/audio_processing/audio_buffer.h"
 #include "absl/strings/match.h"
@@ -1420,6 +1422,10 @@ public:
 
                 if (outgoingVideoContent) {
                     if (!_outgoingVideoChannel) {
+                        if (_videoCapture) {
+                            raiseStartBitrateForOutgoingVideo(false);
+                        }
+
                         const auto weak = std::weak_ptr<InstanceV2ImplInternal>(shared_from_this());
 
                         _outgoingVideoChannel.reset(new OutgoingVideoChannel(
@@ -1467,6 +1473,10 @@ public:
 
                 if (outgoingScreencastContent) {
                     if (!_outgoingScreencastChannel) {
+                        if (_screencastCapture) {
+                            raiseStartBitrateForOutgoingVideo(true);
+                        }
+
                         const auto weak = std::weak_ptr<InstanceV2ImplInternal>(shared_from_this());
 
                         _outgoingScreencastChannel.reset(new OutgoingVideoChannel(
@@ -1969,6 +1979,10 @@ public:
         auto videoCaptureImpl = GetVideoCaptureAssumingSameThread(videoCapture.get());
         if (videoCaptureImpl) {
             if (videoCaptureImpl->isScreenCapture()) {
+                if (!_outgoingScreencastChannelId) {
+                    raiseStartBitrateForOutgoingVideo(true);
+                }
+
                 _videoCapture = nullptr;
                 _screencastCapture = videoCapture;
 
@@ -1990,6 +2004,10 @@ public:
                     _outgoingScreencastChannelId = _contentNegotiationContext->addOutgoingChannel(signaling::MediaContent::Type::Video);
                 }
             } else {
+                if (!_outgoingVideoChannelId) {
+                    raiseStartBitrateForOutgoingVideo(false);
+                }
+
                 _videoCapture = videoCapture;
                 _screencastCapture = nullptr;
 
@@ -2170,13 +2188,37 @@ public:
         completion(finalState);
     }
 
+    // Runs at start, after every negotiation and on every capture change, so it sets no start bitrate: a start value
+    // restarts bandwidth estimation and would pull a good estimate down mid-call. raiseStartBitrateForOutgoingVideo
+    // does that, only when outgoing video turns on.
     void adjustBitratePreferences(bool resetStartBitrate) {
         if (_outgoingAudioChannel) {
-            _outgoingAudioChannel->setMaxBitrate(32 * 1024);
+            _outgoingAudioChannel->setMaxBitrate(startbitrate::kOutgoingAudioMaxBitrateBps);
         }
         if (_outgoingVideoChannel) {
-            _outgoingVideoChannel->setMaxBitrate(1000 * 1024);
+            _outgoingVideoChannel->setMaxBitrate(startbitrate::kOutgoingCameraMaxBitrateBps);
         }
+    }
+
+    // Outgoing video is starting: an estimate that fell while only audio was sent would start the encoder far below
+    // what the link carries and the initial frame dropper would cut 720p to 180p (VideoStartBitratePolicy.h).
+    // Raises the transport's start bitrate to the floor when the estimate is below it; never lowers it. Only the
+    // start is set, so the min and max limits stay as they are.
+    void raiseStartBitrateForOutgoingVideo(bool isScreencast) {
+        if (!_call) {
+            return;
+        }
+        _threads->getWorkerThread()->BlockingCall([&]() {
+            const int estimateBps = _call->GetStats().send_bandwidth_bps;
+            const std::optional<int> startBitrateBps = startbitrate::startBitrateForOutgoingVideo(estimateBps, isScreencast);
+            if (!startBitrateBps.has_value()) {
+                return;
+            }
+            webrtc::BitrateSettings settings;
+            settings.start_bitrate_bps = startBitrateBps.value_or(startbitrate::startFloorBps(isScreencast));
+            _call->SetClientBitratePreferences(settings);
+            RTC_LOG(LS_INFO) << "Call: outgoing " << (isScreencast ? "screencast" : "video") << " starts, start bitrate raised from " << estimateBps << " to " << startBitrateBps.value_or(0) << " bps";
+        });
     }
 
 private:
