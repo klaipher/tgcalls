@@ -158,7 +158,9 @@ the `exp0` ping/pong demo).
 - **The `[core] signaling out: …` / `sendSignalingMessage: …` log strings are
   load-bearing** — `p1_diff.py` greps them to extract the outbound
   offer/answer JSON from pump and stock logs respectively. Don't rename or
-  reformat either string without updating the diff script.
+  reformat either string without updating the diff script. Both go through
+  `redactForCallLog` (`CallLogRedaction.h`): addresses shortened, ice-pwd and
+  fingerprint values removed, JSON shape kept (p1_diff strips those lines anyway).
 - **The pump never re-enters the core**: commands emitted during
   `create`/`onEvent` are queued and executed after the call returns; async
   results come back as events. Events raised mid-drain are deferred via

@@ -19,6 +19,7 @@
 #include "system_wrappers/include/field_trial.h"
 
 #include "AudioDeviceHelper.h"
+#include "CallLogRedaction.h"
 #include "EncryptedConnection.h"
 #include "VideoCaptureInterfaceImpl.h"
 #include "platform/PlatformInterface.h"
@@ -855,7 +856,8 @@ void CallCoreHost::executeCommand(json11::Json const &command) {
             _remoteBatteryLevelIsLowUpdated(command["low"].bool_value());
         }
     } else if (type == "log") {
-        RTC_LOG(LS_INFO) << "[core] " << coreStringField(command, "message");
+        // The core logs its signaling ("signaling in/out: ..."); the same redaction as the native engines.
+        RTC_LOG(LS_INFO) << "[core] " << redactForCallLog(coreStringField(command, "message"));
     } else if (type == "stats_log") {
         _pendingStatsLogJson = coreStringField(command, "json");
     } else if (type == "close") {

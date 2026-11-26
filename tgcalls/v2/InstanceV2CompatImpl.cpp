@@ -1,4 +1,5 @@
 #include "BoundedHistory.h"
+#include "CallLogRedaction.h"
 #include "v2/InstanceV2CompatImpl.h"
 
 #include "LogSinkImpl.h"
@@ -820,7 +821,7 @@ public:
     }
 
     void sendRawSignalingMessage(std::vector<uint8_t> const &data) {
-        RTC_LOG(LS_INFO) << "sendSignalingMessage: " << std::string(data.begin(), data.end());
+        RTC_LOG(LS_INFO) << "sendSignalingMessage: " << redactForCallLog(std::string(data.begin(), data.end()));
 
         if (_signalingConnection && _signalingEncryptedConnection) {
             // Always V3 protocol: gzip + encryptRawPacket
@@ -1260,7 +1261,7 @@ public:
 
     // Also fed by the data channel: InstanceV2Impl sends MediaState only there.
     void processSignalingData(const std::vector<uint8_t> &data) {
-        RTC_LOG(LS_INFO) << "processSignalingData: " << std::string(data.begin(), data.end());
+        RTC_LOG(LS_INFO) << "processSignalingData: " << redactForCallLog(std::string(data.begin(), data.end()));
 
         if (!_peerConnection) {
             return;
