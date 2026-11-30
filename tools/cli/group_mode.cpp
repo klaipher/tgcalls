@@ -94,6 +94,18 @@ int runGroupMode(int customParticipants, int referenceParticipants, int duration
         groupLog("Group", "connection timeout: %d/%d connected", connectedCount, (int)states.size());
     }
 
+    if (gGroupImpairment.active) {
+        for (const auto& s : states) {
+            GoSfu_SetNetworkParams(sfuHandle, s->id, 0, gGroupImpairment.delayMs, gGroupImpairment.jitterMs,
+                                   gGroupImpairment.ingressLoss, gGroupImpairment.ingressBandwidthBps);
+            GoSfu_SetNetworkParams(sfuHandle, s->id, 1, 0, 0, gGroupImpairment.egressLoss, gGroupImpairment.egressBandwidthBps);
+        }
+        groupLog("Group", "media impairment: ingress loss %.1f%% bw %lld bps delay %d ms jitter %d ms, egress loss %.1f%% bw %lld bps",
+                 gGroupImpairment.ingressLoss * 100.0, (long long)gGroupImpairment.ingressBandwidthBps,
+                 gGroupImpairment.delayMs, gGroupImpairment.jitterMs,
+                 gGroupImpairment.egressLoss * 100.0, (long long)gGroupImpairment.egressBandwidthBps);
+    }
+
     // Optionally replace every incoming video sink a few times once frames
     // are flowing (mirrors the app recreating tile views on quality changes).
     if (video && videoSinkChurn) {

@@ -13,6 +13,7 @@
 #include <random>
 #include <fstream>
 #include <algorithm>
+#include <future>
 #include <set>
 #include <string>
 #include <thread>
@@ -23,6 +24,10 @@
 #include "group_churn_mode.h"
 #include "group_participant.h"
 #include "fake_video_sink.h"
+#include "cli_audio.h"
+#include "impaired_network.h"
+#include "media_impairment.h"
+#include "quality_report.h"
 #include "platform/fake/FakeInterface.h"
 #include "Instance.h"
 #include "FakeAudioDeviceModule.h"
@@ -219,6 +224,76 @@ struct CallState {
     int calleeRemoteMediaStates = 0;
 };
 
+// --egress-loss / --ingress-loss / --ingress-bandwidth (upstream 35ec5ab's names and meaning:
+// "ingress" is an endpoint's leg INTO the network, its uplink; "egress" the network's leg to the
+// endpoint, its downlink) plus the knobs upstream has no flag for. In p2p/reflector mode every
+// impaired side gets the ingress values on what it sends and the egress values on what it
+// receives, applied to every UDP packet (media, RTCP, STUN, DTLS, reflector), not to signaling.
+struct MediaImpairmentOptions {
+    double ingressLoss = 0.0;
+    double egressLoss = 0.0;
+    int64_t ingressBandwidthBps = 0;
+    int64_t egressBandwidthBps = 0;
+    double burstLength = 0.0;
+    int delayMs = 0;
+    int jitterMs = 0;
+    int queueLimitMs = 250;
+    bool impairCaller = true;
+    bool impairCallee = true;
+    uint64_t seed = 1;
+    bool rtpOnly = false;
+    bool any = false;
+
+    tgcalls_cli::ImpairmentStageConfig uplink() const {
+        tgcalls_cli::ImpairmentStageConfig config;
+        config.lossRate = ingressLoss;
+        config.burstLength = burstLength;
+        config.bandwidthBps = ingressBandwidthBps;
+        config.queueLimitMs = queueLimitMs;
+        config.delayMs = delayMs;
+        config.jitterMs = jitterMs;
+        return config;
+    }
+
+    tgcalls_cli::ImpairmentStageConfig downlink() const {
+        tgcalls_cli::ImpairmentStageConfig config;
+        config.lossRate = egressLoss;
+        config.burstLength = burstLength;
+        config.bandwidthBps = egressBandwidthBps;
+        config.queueLimitMs = queueLimitMs;
+        return config;
+    }
+};
+
+// Asks an instance for its media stats (Instance::collectMediaStatsForTesting); empty on timeout.
+static std::string collectMediaStats(const std::shared_ptr<tgcalls::Instance> &instance) {
+    auto promise = std::make_shared<std::promise<std::string>>();
+    auto future = promise->get_future();
+    instance->collectMediaStatsForTesting([promise](std::string json) {
+        promise->set_value(std::move(json));
+    });
+    if (future.wait_for(std::chrono::seconds(3)) != std::future_status::ready) {
+        return std::string();
+    }
+    return future.get();
+}
+
+static bool parseLossFlag(const char *flag, const char *value, double *out) {
+    if (!tgcalls_cli::parseLossRate(value, out)) {
+        fprintf(stderr, "Error: %s takes a rate 0..1 or a percentage (e.g. 0.05 or 5%%), got '%s'\n", flag, value);
+        return false;
+    }
+    return true;
+}
+
+static bool parseBandwidthFlag(const char *flag, const char *value, int64_t *out) {
+    if (!tgcalls_cli::parseBandwidth(value, out)) {
+        fprintf(stderr, "Error: %s takes bits per second (e.g. 300000 or 300k), got '%s'\n", flag, value);
+        return false;
+    }
+    return true;
+}
+
 // Merges the optional --custom-params JSON object with the wasm_core_path entry the CLI
 // synthesises, so a test can set engine custom parameters without losing --wasm-core.
 static std::string buildCustomParameters(std::string const &wasmCorePath, std::string const &extraJson) {
@@ -282,6 +357,11 @@ int main(int argc, char* argv[]) {
     std::string networkScenario;
     std::set<int> mutedParticipants;
     int unmuteAfterSeconds = 0;
+    MediaImpairmentOptions impairment;
+    bool quality = false;
+    double qualityWarmupSeconds = 3.0;
+    std::string recordPlayoutDir;
+    std::string audioSourcePath;
 
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--duration" && i + 1 < argc) {
@@ -366,6 +446,49 @@ int main(int argc, char* argv[]) {
                 if (!idStr.empty()) mutedParticipants.insert(std::atoi(idStr.c_str()));
                 pos = next + 1;
             }
+        } else if (std::string(argv[i]) == "--ingress-loss" && i + 1 < argc) {
+            if (!parseLossFlag("--ingress-loss", argv[++i], &impairment.ingressLoss)) return 1;
+            impairment.any = true;
+        } else if (std::string(argv[i]) == "--egress-loss" && i + 1 < argc) {
+            if (!parseLossFlag("--egress-loss", argv[++i], &impairment.egressLoss)) return 1;
+            impairment.any = true;
+        } else if (std::string(argv[i]) == "--ingress-bandwidth" && i + 1 < argc) {
+            if (!parseBandwidthFlag("--ingress-bandwidth", argv[++i], &impairment.ingressBandwidthBps)) return 1;
+            impairment.any = true;
+        } else if (std::string(argv[i]) == "--egress-bandwidth" && i + 1 < argc) {
+            if (!parseBandwidthFlag("--egress-bandwidth", argv[++i], &impairment.egressBandwidthBps)) return 1;
+            impairment.any = true;
+        } else if (std::string(argv[i]) == "--media-burst" && i + 1 < argc) {
+            impairment.burstLength = std::atof(argv[++i]);
+            impairment.any = true;
+        } else if (std::string(argv[i]) == "--media-delay" && i + 1 < argc) {
+            impairment.delayMs = std::max(0, std::atoi(argv[++i]));
+            impairment.any = true;
+        } else if (std::string(argv[i]) == "--media-jitter" && i + 1 < argc) {
+            impairment.jitterMs = std::max(0, std::atoi(argv[++i]));
+            impairment.any = true;
+        } else if (std::string(argv[i]) == "--media-queue-ms" && i + 1 < argc) {
+            impairment.queueLimitMs = std::max(1, std::atoi(argv[++i]));
+        } else if (std::string(argv[i]) == "--impair-side" && i + 1 < argc) {
+            std::string side = argv[++i];
+            if (side != "caller" && side != "callee" && side != "both") {
+                fprintf(stderr, "Error: --impair-side must be caller, callee or both\n");
+                return 1;
+            }
+            impairment.impairCaller = side != "callee";
+            impairment.impairCallee = side != "caller";
+        } else if (std::string(argv[i]) == "--impair-seed" && i + 1 < argc) {
+            impairment.seed = std::strtoull(argv[++i], nullptr, 10);
+        } else if (std::string(argv[i]) == "--impair-rtp-only") {
+            impairment.rtpOnly = true;
+        } else if (std::string(argv[i]) == "--quality") {
+            quality = true;
+        } else if (std::string(argv[i]) == "--quality-warmup" && i + 1 < argc) {
+            qualityWarmupSeconds = std::max(0.0, std::atof(argv[++i]));
+        } else if (std::string(argv[i]) == "--record-playout" && i + 1 < argc) {
+            recordPlayoutDir = argv[++i];
+        } else if (std::string(argv[i]) == "--audio-source" && i + 1 < argc) {
+            audioSourcePath = argv[++i];
         } else if (std::string(argv[i]) == "--delay" && i + 1 < argc) {
             std::string delayStr = argv[++i];
             auto dashPos = delayStr.find('-');
@@ -430,6 +553,21 @@ int main(int argc, char* argv[]) {
 
     // Group mode: dispatch to separate implementation
     if (mode == "group") {
+        if (impairment.any) {
+            if (impairment.burstLength > 1.0 || impairment.rtpOnly || !impairment.impairCaller || !impairment.impairCallee) {
+                fprintf(stderr, "Warning: --media-burst, --impair-rtp-only and --impair-side are p2p/reflector only; the SFU's legs get plain random loss\n");
+            }
+            gGroupImpairment.active = true;
+            gGroupImpairment.ingressLoss = impairment.ingressLoss;
+            gGroupImpairment.egressLoss = impairment.egressLoss;
+            gGroupImpairment.ingressBandwidthBps = impairment.ingressBandwidthBps;
+            gGroupImpairment.egressBandwidthBps = impairment.egressBandwidthBps;
+            gGroupImpairment.delayMs = impairment.delayMs;
+            gGroupImpairment.jitterMs = impairment.jitterMs;
+        }
+        if (quality || !recordPlayoutDir.empty() || !audioSourcePath.empty()) {
+            fprintf(stderr, "Warning: --quality, --record-playout and --audio-source are p2p/reflector only\n");
+        }
         return runGroupMode(participants, referenceParticipants, duration, gQuiet, enableVideo, networkScenario, mutedParticipants, earlyVideoRequest, videoSinkChurn, e2e, videoFeed, requestOwnVideo, unmuteAfterSeconds, videoRerequest);
     }
     if (mode == "group-churn") {
@@ -499,11 +637,83 @@ int main(int argc, char* argv[]) {
     bridge->delayMaxMs = delayMaxMs;
     auto callState = std::make_shared<CallState>();
 
+    // The quality bench: impairment implies the stats report and per-side threads.
+    if (impairment.any) {
+        quality = true;
+    }
+    const bool qualityAudio = quality || !recordPlayoutDir.empty() || !audioSourcePath.empty();
+    if (quality && (version.rfind("2.", 0) == 0 || version.rfind("5.", 0) == 0 || version2.rfind("2.", 0) == 0 || version2.rfind("5.", 0) == 0)) {
+        fprintf(stderr, "Error: --quality and media impairment need a v2 engine (7.0.0 and later); the legacy engine reads its threads lazily\n");
+        return 1;
+    }
+
+    // Each side on its own threads, with its network thread's socket server running the
+    // direction model for what that side sends: [sender's uplink, receiver's downlink].
+    std::shared_ptr<tgcalls::Threads> callerThreads;
+    std::shared_ptr<tgcalls::Threads> calleeThreads;
+    std::shared_ptr<tgcalls_cli::DirectionImpairment> callerOut;
+    std::shared_ptr<tgcalls_cli::DirectionImpairment> calleeOut;
+    if (quality) {
+        const tgcalls_cli::ImpairmentStageConfig none;
+        const auto callerUplink = impairment.impairCaller ? impairment.uplink() : none;
+        const auto callerDownlink = impairment.impairCaller ? impairment.downlink() : none;
+        const auto calleeUplink = impairment.impairCallee ? impairment.uplink() : none;
+        const auto calleeDownlink = impairment.impairCallee ? impairment.downlink() : none;
+        callerOut = std::make_shared<tgcalls_cli::DirectionImpairment>("caller->callee",
+            tgcalls_cli::ImpairmentPath({callerUplink, calleeDownlink}, impairment.seed, impairment.rtpOnly));
+        calleeOut = std::make_shared<tgcalls_cli::DirectionImpairment>("callee->caller",
+            tgcalls_cli::ImpairmentPath({calleeUplink, callerDownlink}, impairment.seed * 0x9E3779B97F4A7C15ull + 1, impairment.rtpOnly));
+        callerThreads = tgcalls_cli::makeImpairedThreads("caller", callerOut);
+        calleeThreads = tgcalls_cli::makeImpairedThreads("callee", calleeOut);
+        logMsg("Main", "media impairment caller->callee: [%s] then [%s]", callerUplink.describe().c_str(), calleeDownlink.describe().c_str());
+        logMsg("Main", "media impairment callee->caller: [%s] then [%s]", calleeUplink.describe().c_str(), callerDownlink.describe().c_str());
+    }
+
     // Audio components
-    auto callerRecorder = std::make_shared<SineRecorder>();
-    auto callerRenderer = std::make_shared<NoOpRenderer>();
-    auto calleeRecorder = std::make_shared<SineRecorder>();
-    auto calleeRenderer = std::make_shared<NoOpRenderer>();
+    std::shared_ptr<tgcalls::FakeAudioDeviceModule::Recorder> callerRecorder;
+    std::shared_ptr<tgcalls::FakeAudioDeviceModule::Renderer> callerRenderer;
+    std::shared_ptr<tgcalls::FakeAudioDeviceModule::Recorder> calleeRecorder;
+    std::shared_ptr<tgcalls::FakeAudioDeviceModule::Renderer> calleeRenderer;
+    std::vector<std::shared_ptr<tgcalls_cli::WavWriter>> wavWriters;
+    if (qualityAudio) {
+        std::vector<int16_t> sourceLoop;
+        if (!audioSourcePath.empty()) {
+            uint32_t sampleRate = 0;
+            std::string error;
+            if (!tgcalls_cli::readWavMono(audioSourcePath, &sourceLoop, &sampleRate, &error)) {
+                fprintf(stderr, "Error: --audio-source %s: %s\n", audioSourcePath.c_str(), error.c_str());
+                return 1;
+            }
+            if (sampleRate != 48000 || sourceLoop.empty()) {
+                fprintf(stderr, "Error: --audio-source must be 48000 Hz (got %u Hz, %zu samples)\n", sampleRate, sourceLoop.size());
+                return 1;
+            }
+        }
+        auto openWav = [&](const char *name) -> std::shared_ptr<tgcalls_cli::WavWriter> {
+            if (recordPlayoutDir.empty()) {
+                return nullptr;
+            }
+            const std::string path = recordPlayoutDir + "/" + name;
+            auto writer = tgcalls_cli::WavWriter::open(path, 48000);
+            if (!writer) {
+                fprintf(stderr, "Error: --record-playout cannot write %s\n", path.c_str());
+                exit(1);
+            }
+            wavWriters.push_back(writer);
+            return writer;
+        };
+        // <side>-sent.wav is what that side's microphone sent (the reference); <side>-played.wav
+        // what its speaker played out. Score caller-sent against callee-played and the reverse.
+        callerRecorder = std::make_shared<tgcalls_cli::SourceRecorder>(sourceLoop, openWav("caller-sent.wav"));
+        callerRenderer = std::make_shared<tgcalls_cli::PlayoutRenderer>(openWav("caller-played.wav"));
+        calleeRecorder = std::make_shared<tgcalls_cli::SourceRecorder>(sourceLoop, openWav("callee-sent.wav"));
+        calleeRenderer = std::make_shared<tgcalls_cli::PlayoutRenderer>(openWav("callee-played.wav"));
+    } else {
+        callerRecorder = std::make_shared<SineRecorder>();
+        callerRenderer = std::make_shared<NoOpRenderer>();
+        calleeRecorder = std::make_shared<SineRecorder>();
+        calleeRenderer = std::make_shared<NoOpRenderer>();
+    }
 
     // Stats log paths (per-process to avoid collisions in parallel runs)
     std::string callerStatsPath = "/tmp/tgcalls_cli_caller_" + std::to_string(getpid()) + ".json";
@@ -517,8 +727,8 @@ int main(int argc, char* argv[]) {
     const bool videoLateMs = videoLateCallerMs >= 0 || videoLateCalleeMs >= 0;
     if (enableVideo || videoLate || videoLateMs) {
         auto threads = tgcalls::StaticThreads::getThreads();
-        callerVideoCapture = tgcalls::VideoCaptureInterface::Create(threads, "caller");
-        calleeVideoCapture = tgcalls::VideoCaptureInterface::Create(threads, "callee");
+        callerVideoCapture = tgcalls::VideoCaptureInterface::Create(callerThreads ? callerThreads : threads, "caller");
+        calleeVideoCapture = tgcalls::VideoCaptureInterface::Create(calleeThreads ? calleeThreads : threads, "callee");
         if (videoLate) {
             logMsg("Main", "video capture will be attached mid-call (callee at 3s, caller at 5s)");
         } else if (videoLateMs) {
@@ -627,7 +837,12 @@ int main(int argc, char* argv[]) {
         ),
     };
 
-    // Create instances
+    // Create instances. With --quality each v2 engine picks its side's threads up from
+    // StaticThreads::getThreads() in its constructor (and keeps them), so the CLI swaps the
+    // process-wide entry before each construction.
+    if (callerThreads) {
+        tgcalls::StaticThreads::getThreads() = callerThreads;
+    }
     auto callerInstance = std::shared_ptr<tgcalls::Instance>(
         tgcalls::Meta::Create(version, std::move(callerDesc)).release());
     if (!callerInstance) {
@@ -635,6 +850,10 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     logMsg("Caller", "created (version %s)", version.c_str());
+
+    if (calleeThreads) {
+        tgcalls::StaticThreads::getThreads() = calleeThreads;
+    }
 
     auto calleeInstance = std::shared_ptr<tgcalls::Instance>(
         tgcalls::Meta::Create(version2, std::move(calleeDesc)).release());
@@ -654,6 +873,25 @@ int main(int argc, char* argv[]) {
     if (callerVideoCapture) {
         callerInstance->setIncomingVideoOutput(callerVideoSink);
         calleeInstance->setIncomingVideoOutput(calleeVideoSink);
+    }
+
+    // The steady window's start: both sides' stats a few seconds in, once the start-up
+    // concealment (playout runs before the first packet) is behind.
+    struct WarmupSnapshot {
+        double at = -1.0;
+        std::string caller;
+        std::string callee;
+    };
+    std::future<WarmupSnapshot> warmup;
+    if (quality && qualityWarmupSeconds > 0.0 && qualityWarmupSeconds + 1.0 < duration) {
+        warmup = std::async(std::launch::async, [callerInstance, calleeInstance, qualityWarmupSeconds]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int64_t>(qualityWarmupSeconds * 1000.0)));
+            WarmupSnapshot snapshot;
+            snapshot.at = elapsed();
+            snapshot.caller = collectMediaStats(callerInstance);
+            snapshot.callee = collectMediaStats(calleeInstance);
+            return snapshot;
+        });
     }
 
     logMsg("Main", "sleeping for %d seconds...", duration);
@@ -693,6 +931,20 @@ int main(int argc, char* argv[]) {
         std::this_thread::sleep_for(std::chrono::seconds(duration - 5));
     } else {
         std::this_thread::sleep_for(std::chrono::seconds(duration));
+    }
+
+    // Quality report: read both sides' stats while the call is still up.
+    std::string callerStatsJson;
+    std::string calleeStatsJson;
+    double statsAt = 0.0;
+    WarmupSnapshot warmupSnapshot;
+    if (quality) {
+        if (warmup.valid()) {
+            warmupSnapshot = warmup.get();
+        }
+        statsAt = elapsed();
+        callerStatsJson = collectMediaStats(callerInstance);
+        calleeStatsJson = collectMediaStats(calleeInstance);
     }
 
     // Stop both instances
@@ -736,6 +988,9 @@ int main(int argc, char* argv[]) {
     }
     callerInstance.reset();
     calleeInstance.reset();
+    for (const auto &writer : wavWriters) {
+        writer->close();
+    }
 
     // Read stats logs: count bitrate records and check for non-zero BWE
     struct StatsResult {
@@ -803,6 +1058,48 @@ int main(int argc, char* argv[]) {
         }
 
         bool statsCollected = (callerStats.bitrateRecords > 0 && calleeStats.bitrateRecords > 0);
+
+        if (quality) {
+            // One greppable line per metric family: "QUALITY <side> <family> key=value ...".
+            const double mediaSeconds = callState->establishedAt >= 0 ? std::max(0.0, statsAt - callState->establishedAt) : 0.0;
+            printf("QUALITY run config version=%s version2=%s mode=%s duration_s=%d established_at_s=%.3f media_s=%.2f "
+                   "ingress_loss=%.4f egress_loss=%.4f ingress_bw=%lld egress_bw=%lld burst=%.1f delay_ms=%d jitter_ms=%d "
+                   "queue_ms=%d side=%s seed=%llu rtp_only=%d\n",
+                   version.c_str(), version2.c_str(), mode.c_str(), duration, callState->establishedAt, mediaSeconds,
+                   impairment.ingressLoss, impairment.egressLoss, (long long)impairment.ingressBandwidthBps,
+                   (long long)impairment.egressBandwidthBps, impairment.burstLength > 1.0 ? impairment.burstLength : 1.0,
+                   impairment.delayMs, impairment.jitterMs, impairment.queueLimitMs,
+                   impairment.impairCaller && impairment.impairCallee ? "both" : (impairment.impairCaller ? "caller" : "callee"),
+                   (unsigned long long)impairment.seed, impairment.rtpOnly ? 1 : 0);
+            const std::pair<const char *, const std::string *> sides[] = {{"caller", &callerStatsJson}, {"callee", &calleeStatsJson}};
+            for (const auto &side : sides) {
+                tgcalls_cli::SideQuality sideQuality;
+                if (side.second->empty() || !tgcalls_cli::parseQualityStats(*side.second, &sideQuality)) {
+                    printf("QUALITY %s stats unavailable\n", side.first);
+                    continue;
+                }
+                for (const auto &line : tgcalls_cli::formatQualityLines(side.first, sideQuality, mediaSeconds)) {
+                    printf("%s\n", line.c_str());
+                }
+                const std::string &warm = std::string(side.first) == "caller" ? warmupSnapshot.caller : warmupSnapshot.callee;
+                tgcalls_cli::SideQuality warmQuality;
+                if (warmupSnapshot.at >= 0.0 && !warm.empty() && tgcalls_cli::parseQualityStats(warm, &warmQuality)) {
+                    const auto window = tgcalls_cli::diffQuality(sideQuality, warmQuality);
+                    for (const auto &line : tgcalls_cli::formatSteadyLines(side.first, window, statsAt - warmupSnapshot.at)) {
+                        printf("%s\n", line.c_str());
+                    }
+                }
+            }
+            if (callerOut) {
+                printf("%s\n", tgcalls_cli::formatImpairmentLine("caller", *callerOut).c_str());
+            }
+            if (calleeOut) {
+                printf("%s\n", tgcalls_cli::formatImpairmentLine("callee", *calleeOut).c_str());
+            }
+        }
+        for (const auto &writer : wavWriters) {
+            printf("QUALITY recording file=%s seconds=%.2f\n", writer->path().c_str(), double(writer->framesWritten()) / 48000.0);
+        }
 
         if (callState->errors.empty()) {
             printf("Errors:            none\n");

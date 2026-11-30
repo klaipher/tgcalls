@@ -22,6 +22,7 @@
 
 std::chrono::steady_clock::time_point gGroupStartTime = std::chrono::steady_clock::now();
 std::atomic<bool> gGroupQuiet{false};
+GroupImpairment gGroupImpairment;
 
 double groupElapsed() {
     auto now = std::chrono::steady_clock::now();

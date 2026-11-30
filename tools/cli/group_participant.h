@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -32,6 +33,21 @@
 
 extern std::chrono::steady_clock::time_point gGroupStartTime;
 extern std::atomic<bool> gGroupQuiet;
+
+// --ingress-loss / --egress-loss / --ingress-bandwidth (upstream 35ec5ab's flags) and the CLI's
+// --egress-bandwidth / --media-delay / --media-jitter in group mode: the SFU's per-participant
+// network simulators, set once everyone is connected. Ingress = the participant's leg into the
+// SFU (its uplink), egress = the SFU's leg to the participant (its downlink).
+struct GroupImpairment {
+    bool active = false;
+    double ingressLoss = 0.0;
+    double egressLoss = 0.0;
+    int64_t ingressBandwidthBps = 0;
+    int64_t egressBandwidthBps = 0;
+    int delayMs = 0;
+    int jitterMs = 0;
+};
+extern GroupImpairment gGroupImpairment;
 
 double groupElapsed();
 void groupLog(const char* tag, const char* fmt, ...);
