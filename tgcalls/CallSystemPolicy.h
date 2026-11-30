@@ -14,8 +14,11 @@
 namespace tgcalls {
 namespace systempolicy {
 
-// The outgoing camera frame rate the engine sends. The Mac camera capture rate is derived from it.
-constexpr int kOutgoingCameraFps = 25;
+// The outgoing camera frame rate the engine sends (the cap VideoCaptureInterfaceImpl asks the platform's video adapter
+// for). 30, as Telegram's upstream 4458813: the camera captures at 30, and WebRTC's frame-rate limiter starts its
+// schedule half an interval early, so a 30 fps camera under a 30 fps cap keeps its frames. The Mac camera capture
+// rate is derived from it.
+constexpr int kOutgoingCameraFps = 30;
 
 // Cadence of the per-call stats sampling of a 1:1 call (it feeds the signal bars, so it stays at one second until
 // a measurement says otherwise) and of the group-call bitrate log (nothing visible reads it).

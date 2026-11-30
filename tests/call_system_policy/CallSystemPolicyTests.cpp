@@ -39,14 +39,14 @@ int main() {
 
     // Thermal video ladder (short-side cap): level 0 and 1 leave the format alone.
     for (int level = 0; level <= 1; level++) {
-        CHECK((videoLadderFormat(level, 1280, 720, true) == OutgoingVideoSize{1280, 720, 25}));
+        CHECK((videoLadderFormat(level, 1280, 720, true) == OutgoingVideoSize{1280, 720, kOutgoingCameraFps}));
     }
     CHECK((videoLadderFormat(2, 1280, 720, true) == OutgoingVideoSize{960, 540, 20}));
     CHECK((videoLadderFormat(3, 1280, 720, true) == OutgoingVideoSize{640, 360, 15}));
     CHECK((videoLadderFormat(2, 720, 1280, true) == OutgoingVideoSize{540, 960, 20}));
     CHECK((videoLadderFormat(3, 320, 240, true) == OutgoingVideoSize{320, 240, 15}));
     for (int level = -4; level <= 99; level++) {
-        CHECK((videoLadderFormat(level, 1280, 720, false) == OutgoingVideoSize{1280, 720, 25}));
+        CHECK((videoLadderFormat(level, 1280, 720, false) == OutgoingVideoSize{1280, 720, kOutgoingCameraFps}));
     }
     CHECK(videoLadderFormat(-4, 1280, 720, true).width == 1280);
     CHECK(videoLadderFormat(99, 1280, 720, true).width == 640);
@@ -72,7 +72,7 @@ int main() {
 
     // A screen share keeps its size at every level (legible text) and loses only frame rate: 15 fps from level 2, 10 at level 3.
     for (int level = 0; level <= 1; level++) {
-        CHECK((videoLadderFormat(level, 2560, 1440, true, true) == OutgoingVideoSize{2560, 1440, 25}));
+        CHECK((videoLadderFormat(level, 2560, 1440, true, true) == OutgoingVideoSize{2560, 1440, kOutgoingCameraFps}));
         CHECK(thermalCameraFpsCap(level, true, true) == 0);
     }
     CHECK((videoLadderFormat(2, 2560, 1440, true, true) == OutgoingVideoSize{2560, 1440, 15}));
@@ -80,7 +80,7 @@ int main() {
     CHECK((videoLadderFormat(3, 1440, 2560, true, true) == OutgoingVideoSize{1440, 2560, 10}));
     CHECK(thermalCameraFpsCap(2, true, true) == 15 && thermalCameraFpsCap(3, true, true) == 10);
     for (int level = -4; level <= 99; level++) {
-        CHECK((videoLadderFormat(level, 2560, 1440, false, true) == OutgoingVideoSize{2560, 1440, 25}));
+        CHECK((videoLadderFormat(level, 2560, 1440, false, true) == OutgoingVideoSize{2560, 1440, kOutgoingCameraFps}));
         CHECK(thermalCameraFpsCap(level, false, true) == 0);
         CHECK(videoLadderFormat(level, 2560, 1440, true, true).width == 2560);
     }
