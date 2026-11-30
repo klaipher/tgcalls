@@ -18,10 +18,75 @@ In-process test harness for tgcalls. See the root `CLAUDE.md` for build instruct
 - `--video` in p2p/reflector mode attaches a `tgcalls::VideoCaptureInterface::Create(threads, ...)` to BOTH descriptors (`descriptor.videoCapture`, the iOS join-time path: camera already on when the call is created). Added 2026-09-17 to reproduce the 18/19 start-glare renegotiation loop; a healthy video call shows 2 `Calling SetLocalDescription` in the `--log-file` for 11.0.0 (one per side since the 2026-10-12 one-round negotiation; 4 for 18/19), no `SetLocalDescription failed`, one `Creating data channel`. Combine with `--delay 100-300` for field-like signaling latency.
 - `--video-late-caller-ms N` / `--video-late-callee-ms N` attach that side's capture N ms after the instances are created (the other side gets none unless it has its own value): the Android app's shape, where the camera reaches the engine while the first offer is in flight. `run-negotiation-tests.sh` (2026-10-12) uses them with `network_reference_immediate_capture_renegotiation` to reproduce the late-camera DTLS failure and pins the one-round negotiation (see the tgcalls `CLAUDE.md`).
 - `--video-late` attaches the same captures mid-call via `setVideoCapture` (callee at 3 s, caller at 5 s). With either flag both instances get a `FakeVideoSink` (`setIncomingVideoOutput`) and the summary prints the decoded frames each side received; `remoteMediaStateUpdated` is counted per side. Both are informational, not pass criteria.
-- `FakeAudioDeviceModule` with `SineRecorder` (440Hz tone) and `NoOpRenderer` (audio discarded; validation via BWE)
+- `FakeAudioDeviceModule` with `SineRecorder` (440Hz tone) and `NoOpRenderer` (audio discarded; validation via BWE). With `--quality`, `--record-playout` or `--audio-source`: `SourceRecorder` (sine or WAV loop) and `PlayoutRenderer` (optional WAV), both paced on a 10 ms wall-clock grid (`cli_audio.cpp`; the plain ones sleep 10 ms after each callback and drift)
 - `FakeInterface` platform implementation (pure C++, no iOS/ObjC deps)
 - Stats log validation: both caller and callee write `config.statsLogPath` with bitrate records; non-empty log with at least one non-zero BWE value is a success condition
 - On failure, full tgcalls internal logs (caller + callee) are dumped to stdout via `config.logPath`
+
+## Media-quality testbench (p2p/reflector; impairment also in group mode)
+
+`--drop-rate`/`--delay` touch only SIGNALING. These touch MEDIA: every UDP datagram a side sends
+(RTP, RTCP, STUN, DTLS, reflector-tagged) goes through a seeded model before it reaches the kernel.
+
+- Flags (rates are 0..1 or `N%`; bandwidth in bit/s, `300k`/`1.5M` accepted, IP+UDP headers counted):
+  `--ingress-loss R` (each impaired side's uplink), `--egress-loss R` (its downlink),
+  `--ingress-bandwidth BPS`, `--egress-bandwidth BPS`, `--media-burst N` (two-state Gilbert loss,
+  mean burst N packets, average still R; <= 1 = independent loss), `--media-delay MS` and
+  `--media-jitter MS` (uplink; uniform 0..jitter extra, never reorders), `--media-queue-ms MS`
+  (the cap's tail-drop queue, default 250), `--impair-side caller|callee|both` (default both),
+  `--impair-seed N` (default 1; same seed, same loss pattern), `--impair-rtp-only` (STUN/DTLS pass
+  untouched). Names and meaning of the first three follow upstream 35ec5ab (group mode there), no
+  DRED. Direction caller->callee = [caller uplink, callee downlink]; so `--ingress-loss 0.15` alone
+  gives each direction 15 %, and `--ingress-loss 0.1 --egress-loss 0.1` gives 19 %.
+- How it is injected (no engine change): `impaired_network.cpp` builds a `tgcalls::Threads` per
+  side whose network thread runs `ImpairedSocketServer` (wraps `PhysicalSocketServer`; datagram
+  sockets become `ImpairedSocket`, an `AsyncSocketAdapter` whose `SendTo`/`Send` drop, send, or
+  post a delayed send on the network thread). main.cpp assigns the side's threads to
+  `StaticThreads::getThreads()` right before `Meta::Create` for that side; every v2 engine
+  (7.0.0+) reads it once in its constructor. Legacy 2.7.7/5.0.0 read the static lazily and are
+  refused with `--quality`. TCP sockets are not impaired. The pure decisions (loss, burst, queue,
+  delay, packet class) are `media_impairment.{h,cpp}`.
+- Group mode: the same loss/bandwidth/delay flags go to the Go SFU's per-participant
+  simulators once everyone is connected (`GoSfu_SetNetworkParams`: ingress = participant->SFU,
+  egress = SFU->participant). Burst loss, `--impair-side` and `--impair-rtp-only` are p2p only;
+  `--quality`, `--record-playout` and `--audio-source` are p2p/reflector only.
+- `--quality` (implied by any impairment flag): per-side threads even at 0 %, the 10 ms-paced
+  audio ends below, and at the end one line per metric family, `QUALITY <side> <family> k=v ...`:
+  `run config`, `audio-neteq` (concealed_ratio = concealedSamples / totalSamplesReceived,
+  concealment_events, accel/decel samples), `audio-jitter` (jitter_buffer_ms = jitterBufferDelay /
+  jitterBufferEmittedCount), `audio-rtp`, `audio-bitrate` (recv/send/target kbps over the time since
+  established), `audio-steady` / `video-steady` (the same counters from `--quality-warmup S`
+  seconds in, default 3, to the end: use these, the whole-call numbers include the start-up
+  silence NetEq conceals before the first packet), `video` (frames, fps_avg, freezes, freeze_s,
+  resolution, qp_avg), `video-rtp`, `impairment-out` (what the model did to that side's sends, by
+  packet class). `<side>` is the RECEIVING side for audio/video lines and the SENDING side for
+  `impairment-out`. Stats come from `Instance::collectMediaStatsForTesting` (test-only engine
+  hook: InstanceV2Impl maps its channels' `GetStats`, the PeerConnection engines return
+  `GetStats` JSON); `QUALITY <side> stats unavailable` means it timed out (3 s).
+- `--record-playout DIR`: `caller-sent.wav`, `callee-sent.wav` (what each microphone sent),
+  `caller-played.wav`, `callee-played.wav` (what each fake speaker played), 48 kHz mono 16-bit,
+  from playout start (so they begin with silence). Score `caller-sent` against `callee-played` and
+  the reverse. `--audio-source FILE.wav` (48 kHz, 16-bit, mono or stereo, looped) replaces the
+  440 Hz sine; macOS `say -o speech.wav --file-format=WAVE --data-format=LEI16@48000 "..."` makes
+  one. Score speech, not the sine.
+- `score_playout.py REF.wav DEG.wav [--skip S]`: aligns by cross-correlation and prints
+  `SCORE lag_ms= seconds= snr_db= pesq_wb=`; PESQ (P.862.2 wide-band) needs `numpy` and `pesq`
+  (`python3 -m venv ~/.cache/tgcalls-bench && ~/.cache/tgcalls-bench/bin/pip install numpy pesq`),
+  else NA. ViSQOL has no pip/brew package on macOS; `score_run()` in the matrix script is the hook.
+- `run-quality-matrix.sh [-d 20] [-j 2] [-o DIR] [--versions ..] [--losses ..] [--bandwidths ..]
+  [--burst N] [--delay MS] [--jitter MS] [--video] [--python PY] [--no-score]`: versions
+  8.0.0/13.0.0/14.0.0 x loss 0/5/15/30 % x bandwidth unlimited/300 kbit/s by default, a speech clip
+  from `say`, both directions recorded and scored; `DIR/quality.csv` has one row per run and
+  receiving side (steady concealment, loss, jitter buffer, bitrates, video, PESQ, lag, log path).
+- Reading the numbers: 8.0.0/13.0.0 send 60 ms Opus packets (~20/s), 14.0.0 20 ms (~50/s), so a
+  20 s call is only ~400 audio packets for V2Impl; at 5 % the loss figure itself varies by a few
+  points run to run. Fix `--impair-seed` and compare engines on the same seed, or repeat seeds.
+  The fake camera's picture (tint + sweeping bar) encodes to ~35-40 kbit/s even at 720p, so a
+  300 kbit/s cap does not starve video; use a lower cap to see video react.
+- Tests: `tests/media_impairment/run.sh` (host clang) and the Bazel cc_test
+  `//submodules/TgVoipWebrtc/tgcalls/tools/cli:media_impairment_test` (same source,
+  `media_impairment_test.cpp`): rates, burst lengths, the queue, delay/jitter order, path
+  composition, scopes, parsers, the quality parser and the steady window.
 
 ## Architecture (Group)
 - N participants using `GroupInstanceCustomImpl` and/or `GroupInstanceReferenceImpl` connect to an in-process Go SFU

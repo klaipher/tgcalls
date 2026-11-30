@@ -221,6 +221,7 @@ For group-churn: success = all churn cycles complete without crash/hang AND base
 - `--duration N` — test duration in seconds (default: 10)
 - `--drop-rate 0.0-1.0` — signaling packet drop probability
 - `--delay min-max` — signaling delay range in ms (e.g., `50-200`)
+- `--ingress-loss`, `--egress-loss`, `--ingress-bandwidth`, `--egress-bandwidth`, `--media-burst`, `--media-delay`, `--media-jitter`, `--impair-side`, `--impair-seed`, `--quality`, `--record-playout DIR`, `--audio-source FILE` — MEDIA impairment (every UDP packet, not signaling), the end-of-run `QUALITY ...` lines and playout recording; see "Media-quality testbench" in `tools/cli/CLAUDE.md` and `tools/cli/run-quality-matrix.sh`
 - `--video` — enable H264 video with simulcast in group mode (both CustomImpl and ReferenceImpl participants)
 - `--video-late` — p2p/reflector: both sides get a camera mid-call through `setVideoCapture` (callee at
   3 s, caller at 5 s) instead of at construction, so each side must offer its new channel
@@ -303,7 +304,7 @@ For group-churn: success = all churn cycles complete without crash/hang AND base
 
 ## Project Structure
 
-- `submodules/TgVoipWebrtc/tgcalls/tools/cli/` — CLI test tool (main.cpp, group_mode.cpp, group_participant.h/.cpp, group_churn_mode.h/.cpp, fake_video_source.h/.cpp, fake_video_sink.h, run-test.sh, run-local-test.sh, BUILD)
+- `submodules/TgVoipWebrtc/tgcalls/tools/cli/` — CLI test tool (main.cpp, group_mode.cpp, group_participant.h/.cpp, group_churn_mode.h/.cpp, fake_video_source.h/.cpp, fake_video_sink.h, the media-quality testbench: media_impairment.h/.cpp, impaired_network.h/.cpp, quality_report.h/.cpp, cli_audio.h/.cpp, media_impairment_test.cpp, run-quality-matrix.sh, score_playout.py; run-test.sh, run-local-test.sh, BUILD)
 - `submodules/TgVoipWebrtc/tgcalls/tools/go_sfu/` — Go/Pion SFU library (sfu.go, participant.go, mux.go, go.mod/go.sum), built as c-archive via rules_go + Gazelle, linked into tgcalls_cli
 - `submodules/TgVoipWebrtc/tgcalls/tgcalls/` — tgcalls library source
 - `submodules/TgVoipWebrtc/tgcalls/tgcalls/group/` — group call implementations (GroupInstanceCustomImpl, GroupInstanceReferenceImpl, GroupNetworkManager, GroupJoinPayloadInternal)

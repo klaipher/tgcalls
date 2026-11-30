@@ -89,3 +89,10 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Why: video started at 180p and took 4 s or more to recover on a fast link (WebRTC's initial frame dropper drops frames over 640x480 under a 500 kbps encoder target).
 - Upstream: no. Legacy MediaManager (400/700 kbps) and GroupInstanceCustomImpl (400 kbps) already set a video start bitrate.
 - Sync: keep if upstream still sets no start in InstanceV2Impl; the floors live in one header.
+
+### Media-quality testbench hook
+- What: `Instance::collectMediaStatsForTesting(completion)`, a virtual with a default that reports `[]`: the engine's media stats as JSON in WebRTC's RTCStats field names. InstanceV2Impl (7/8/9/12/13) builds it from its voice/video channels' `GetStats` on the worker thread; InstanceV2CompatImpl (14.0.0) and InstanceV2ReferenceImpl (10/11) return `PeerConnection::GetStats` as JSON (`tgcalls/v2/MediaStatsForTesting.h`). Only the CLI testbench (`tools/cli`, `--quality`) calls it; no app path changes.
+- Where: `tgcalls/Instance.h`, `tgcalls/v2/InstanceV2Impl.{h,cpp}`, `tgcalls/v2/InstanceV2CompatImpl.{h,cpp}`, `tgcalls/v2/InstanceV2ReferenceImpl.{h,cpp}`, `tgcalls/v2/MediaStatsForTesting.h`; the CLI side in `tools/cli/` (impaired_network, media_impairment, quality_report, cli_audio, run-quality-matrix.sh, score_playout.py).
+- Why: measure call audio/video quality (NetEq concealment, jitter buffer, freezes, PESQ on recorded playout) under loss and limited bandwidth before shipping engine changes.
+- Upstream: no. Upstream 35ec5ab has the group-mode flags `--egress-loss`, `--ingress-loss`, `--ingress-bandwidth` (mixed with Opus DRED, on WebRTC M159); ours keeps the names and meaning, without DRED, and adds them to p2p/reflector.
+- Sync: an upstream engine that replaces one of the three files must keep the override (a missing one silently reports `[]`, which the CLI prints as `stats unavailable`/`NA`). On a WebRTC upgrade, the `cricket::*ReceiverInfo` field names used by InstanceV2Impl's mapping may move.
