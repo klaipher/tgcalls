@@ -40,6 +40,7 @@
 #include "pc/peer_connection_proxy.h"
 #include "api/rtc_event_log/rtc_event_log_factory.h"
 #include "api/stats/rtc_stats_report.h"
+#include "v2/MediaStatsForTesting.h"
 #include "api/enable_media.h"
 #include "p2p/client/basic_port_allocator.h"
 #include "p2p/base/basic_packet_socket_factory.h"
@@ -987,6 +988,11 @@ public:
         // RestartIce raises OnRenegotiationNeeded only from kStable; ask directly
         // so a restart requested mid-exchange goes out when the exchange settles.
         requestRenegotiation();
+    }
+
+    // Testbench only (Instance::collectMediaStatsForTesting); media (signaling) thread.
+    void collectMediaStatsForTesting(std::function<void(std::string)> completion) {
+        collectPeerConnectionStatsForTesting(_peerConnection.get(), std::move(completion));
     }
 
     void writeStateLogRecords() {
@@ -2236,6 +2242,12 @@ std::string InstanceV2CompatImpl::getDebugInfo() {
 
 int64_t InstanceV2CompatImpl::getPreferredRelayId() {
     return 0;
+}
+
+void InstanceV2CompatImpl::collectMediaStatsForTesting(std::function<void(std::string)> completion) {
+    _internal->perform([completion = std::move(completion)](InstanceV2CompatImplInternal *internal) mutable {
+        internal->collectMediaStatsForTesting(std::move(completion));
+    });
 }
 
 TrafficStats InstanceV2CompatImpl::getTrafficStats() {

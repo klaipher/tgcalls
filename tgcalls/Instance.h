@@ -214,6 +214,14 @@ public:
 
 	virtual void stop(std::function<void(FinalState)> completion) = 0;
 
+	// Testbench only (tools/cli quality report): the engine's media statistics as a JSON array of
+	// objects in WebRTC's RTCStats shape ("type": "inbound-rtp"/"outbound-rtp", "kind", the
+	// standard field names), delivered on an engine thread. The apps never call it; an engine
+	// without an implementation reports an empty array.
+	virtual void collectMediaStatsForTesting(std::function<void(std::string)> completion) {
+		completion("[]");
+	}
+
 };
 
 template <typename Implementation>

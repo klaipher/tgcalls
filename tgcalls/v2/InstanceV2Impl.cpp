@@ -78,6 +78,92 @@
 namespace tgcalls {
 namespace {
 
+// Testbench only (Instance::collectMediaStatsForTesting): the channel stats in WebRTC's RTCStats
+// field names, so the CLI reads this engine and the PeerConnection engines the same way.
+json11::Json::object voiceReceiverStatsJson(cricket::VoiceReceiverInfo const &info) {
+    json11::Json::object stats;
+    stats["type"] = "inbound-rtp";
+    stats["kind"] = "audio";
+    stats["ssrc"] = (double)info.ssrc();
+    stats["packetsReceived"] = (double)info.packets_received;
+    stats["packetsLost"] = (double)info.packets_lost;
+    stats["bytesReceived"] = (double)info.payload_bytes_received;
+    stats["headerBytesReceived"] = (double)info.header_and_padding_bytes_received;
+    stats["jitter"] = info.jitter_ms / 1000.0;
+    stats["jitterBufferDelay"] = info.jitter_buffer_delay_seconds;
+    stats["jitterBufferTargetDelay"] = info.jitter_buffer_target_delay_seconds;
+    stats["jitterBufferEmittedCount"] = (double)info.jitter_buffer_emitted_count;
+    stats["totalSamplesReceived"] = (double)info.total_samples_received;
+    stats["totalSamplesDuration"] = info.total_output_duration;
+    stats["concealedSamples"] = (double)info.concealed_samples;
+    stats["silentConcealedSamples"] = (double)info.silent_concealed_samples;
+    stats["concealmentEvents"] = (double)info.concealment_events;
+    stats["insertedSamplesForDeceleration"] = (double)info.inserted_samples_for_deceleration;
+    stats["removedSamplesForAcceleration"] = (double)info.removed_samples_for_acceleration;
+    if (info.fec_packets_received) {
+        stats["fecPacketsReceived"] = (double)*info.fec_packets_received;
+    }
+    stats["codec"] = info.codec_name;
+    return stats;
+}
+
+json11::Json::object voiceSenderStatsJson(cricket::VoiceSenderInfo const &info) {
+    json11::Json::object stats;
+    stats["type"] = "outbound-rtp";
+    stats["kind"] = "audio";
+    stats["ssrc"] = (double)info.ssrc();
+    stats["packetsSent"] = (double)info.packets_sent;
+    stats["bytesSent"] = (double)info.payload_bytes_sent;
+    if (info.target_bitrate) {
+        stats["targetBitrate"] = *info.target_bitrate;
+    }
+    stats["codec"] = info.codec_name;
+    return stats;
+}
+
+json11::Json::object videoReceiverStatsJson(cricket::VideoReceiverInfo const &info) {
+    json11::Json::object stats;
+    stats["type"] = "inbound-rtp";
+    stats["kind"] = "video";
+    stats["ssrc"] = (double)info.ssrc();
+    stats["packetsReceived"] = (double)info.packets_received;
+    stats["packetsLost"] = (double)info.packets_lost;
+    stats["bytesReceived"] = (double)info.payload_bytes_received;
+    stats["framesReceived"] = (double)info.frames_received;
+    stats["framesDecoded"] = (double)info.frames_decoded;
+    stats["keyFramesDecoded"] = (double)info.key_frames_decoded;
+    stats["framesDropped"] = (double)info.frames_dropped;
+    stats["framesPerSecond"] = (double)info.framerate_decoded;
+    stats["frameWidth"] = (double)info.frame_width;
+    stats["frameHeight"] = (double)info.frame_height;
+    stats["freezeCount"] = (double)info.freeze_count;
+    stats["totalFreezesDuration"] = info.total_freezes_duration_ms / 1000.0;
+    if (info.qp_sum) {
+        stats["qpSum"] = (double)*info.qp_sum;
+    }
+    if (info.nacks_sent) {
+        stats["nackCount"] = (double)*info.nacks_sent;
+    }
+    stats["pliCount"] = (double)info.plis_sent;
+    stats["codec"] = info.codec_name;
+    return stats;
+}
+
+json11::Json::object videoSenderStatsJson(cricket::VideoSenderInfo const &info) {
+    json11::Json::object stats;
+    stats["type"] = "outbound-rtp";
+    stats["kind"] = "video";
+    stats["ssrc"] = (double)info.ssrc();
+    stats["packetsSent"] = (double)info.packets_sent;
+    stats["bytesSent"] = (double)info.payload_bytes_sent;
+    stats["framesEncoded"] = (double)info.frames_encoded;
+    stats["frameWidth"] = (double)info.send_frame_width;
+    stats["frameHeight"] = (double)info.send_frame_height;
+    stats["codec"] = info.codec_name;
+    return stats;
+}
+
+
 enum class SignalingProtocolVersion {
     V1,
     V2,
@@ -238,6 +324,16 @@ public:
         }
 
         setIsMuted(false);
+    }
+
+    // Testbench only; worker thread.
+    void appendStatsForTesting(json11::Json::array &out) {
+        cricket::VoiceMediaSendInfo info;
+        if (_outgoingAudioChannel->send_channel()->GetStats(&info)) {
+            for (const auto &sender : info.senders) {
+                out.push_back(voiceSenderStatsJson(sender));
+            }
+        }
     }
 
     ~OutgoingAudioChannel() {
@@ -432,6 +528,16 @@ public:
 
     }
 
+    // Testbench only; worker thread.
+    void appendStatsForTesting(json11::Json::array &out) {
+        cricket::VoiceMediaReceiveInfo info;
+        if (_audioChannel->receive_channel()->GetStats(&info, false)) {
+            for (const auto &receiver : info.receivers) {
+                out.push_back(voiceReceiverStatsJson(receiver));
+            }
+        }
+    }
+
     ~IncomingV2AudioChannel() {
         _audioChannel->Enable(false);
         _threads->getNetworkThread()->BlockingCall([&]() {
@@ -591,6 +697,16 @@ public:
         threads->getWorkerThread()->BlockingCall([&]() {
             _outgoingVideoChannel->send_channel()->SetVideoSend(mediaContent.ssrc, NULL, nullptr);
         });
+    }
+
+    // Testbench only; worker thread.
+    void appendStatsForTesting(json11::Json::array &out) {
+        cricket::VideoMediaSendInfo info;
+        if (_outgoingVideoChannel->send_channel()->GetStats(&info)) {
+            for (const auto &sender : info.senders) {
+                out.push_back(videoSenderStatsJson(sender));
+            }
+        }
     }
 
     ~OutgoingVideoChannel() {
@@ -864,6 +980,16 @@ public:
         });
 
         _videoChannel->Enable(true);
+    }
+
+    // Testbench only; worker thread.
+    void appendStatsForTesting(json11::Json::array &out) {
+        cricket::VideoMediaReceiveInfo info;
+        if (_videoChannel->receive_channel()->GetStats(&info)) {
+            for (const auto &receiver : info.receivers) {
+                out.push_back(videoReceiverStatsJson(receiver));
+            }
+        }
     }
 
     ~IncomingV2VideoChannel() {
@@ -1229,6 +1355,27 @@ public:
 
             strong->beginLogTimer(systempolicy::kStatsIntervalMs);
         }, webrtc::TimeDelta::Millis(delayMs));
+    }
+
+    // Testbench only (Instance::collectMediaStatsForTesting); media thread. The channels are
+    // created and destroyed on this thread, so they outlive the blocking call.
+    void collectMediaStatsForTesting(std::function<void(std::string)> completion) {
+        json11::Json::array stats;
+        _threads->getWorkerThread()->BlockingCall([&]() {
+            if (_outgoingAudioChannel) {
+                _outgoingAudioChannel->appendStatsForTesting(stats);
+            }
+            if (_incomingAudioChannel) {
+                _incomingAudioChannel->appendStatsForTesting(stats);
+            }
+            if (_outgoingVideoChannel) {
+                _outgoingVideoChannel->appendStatsForTesting(stats);
+            }
+            if (_incomingVideoChannel) {
+                _incomingVideoChannel->appendStatsForTesting(stats);
+            }
+        });
+        completion(json11::Json(stats).dump());
     }
 
     void writeStateLogRecords() {
@@ -2441,6 +2588,12 @@ std::string InstanceV2Impl::getDebugInfo() {
 
 int64_t InstanceV2Impl::getPreferredRelayId() {
     return 0;
+}
+
+void InstanceV2Impl::collectMediaStatsForTesting(std::function<void(std::string)> completion) {
+    _internal->perform([completion = std::move(completion)](InstanceV2ImplInternal *internal) mutable {
+        internal->collectMediaStatsForTesting(std::move(completion));
+    });
 }
 
 TrafficStats InstanceV2Impl::getTrafficStats() {

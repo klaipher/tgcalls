@@ -47,6 +47,7 @@ public:
 	TrafficStats getTrafficStats() override;
 	PersistentState getPersistentState() override;
 	void stop(std::function<void(FinalState)> completion) override;
+	void collectMediaStatsForTesting(std::function<void(std::string)> completion) override;
     void sendVideoDeviceUpdated() override {
     }
 

@@ -40,6 +40,7 @@
 #include "pc/peer_connection_proxy.h"
 #include "api/rtc_event_log/rtc_event_log_factory.h"
 #include "api/stats/rtc_stats_report.h"
+#include "v2/MediaStatsForTesting.h"
 #include "api/enable_media.h"
 #include "p2p/client/basic_port_allocator.h"
 #include "p2p/base/basic_packet_socket_factory.h"
@@ -1072,6 +1073,11 @@ public:
 
         RTC_LOG(LS_INFO) << "InstanceV2ReferenceImpl: requesting ICE restart";
         _peerConnection->RestartIce();
+    }
+
+    // Testbench only (Instance::collectMediaStatsForTesting); media (signaling) thread.
+    void collectMediaStatsForTesting(std::function<void(std::string)> completion) {
+        collectPeerConnectionStatsForTesting(_peerConnection.get(), std::move(completion));
     }
 
     void writeStateLogRecords() {
@@ -2183,6 +2189,12 @@ std::string InstanceV2ReferenceImpl::getDebugInfo() {
 
 int64_t InstanceV2ReferenceImpl::getPreferredRelayId() {
     return 0;
+}
+
+void InstanceV2ReferenceImpl::collectMediaStatsForTesting(std::function<void(std::string)> completion) {
+    _internal->perform([completion = std::move(completion)](InstanceV2ReferenceImplInternal *internal) mutable {
+        internal->collectMediaStatsForTesting(std::move(completion));
+    });
 }
 
 TrafficStats InstanceV2ReferenceImpl::getTrafficStats() {
