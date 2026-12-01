@@ -177,9 +177,9 @@ std::unique_ptr<VideoCapturerInterface> DarwinInterface::makeVideoCapturer(webrt
 
 webrtc::scoped_refptr<WrappedAudioDeviceModule> DarwinInterface::wrapAudioDeviceModule(webrtc::scoped_refptr<webrtc::AudioDeviceModule> module) {
 #ifdef WEBRTC_IOS
-    return webwebrtc::make_ref_counted<AudioDeviceModuleIOS>(module);
+    return webrtc::make_ref_counted<AudioDeviceModuleIOS>(module);
 #else
-    return webwebrtc::make_ref_counted<AudioDeviceModuleMacos>(module);
+    return webrtc::make_ref_counted<AudioDeviceModuleMacos>(module);
 #endif
 }
 
