@@ -1,7 +1,7 @@
 # How this tgcalls differs from Telegram's
 
-Upstream: https://github.com/TelegramMessenger/tgcalls. Base: branch `telegram-ios-dev` at 2bc227de (the commit the
-Telegram-iOS import pins). Ours: branch `nanogram-shared` (35 commits, 94 files, +4093/-718 at 2026-11-05). One
+Upstream: https://github.com/TelegramMessenger/tgcalls. Base: upstream 9437d612 (the pin of Telegram-iOS
+release-13.5, merged on branch `sync-13.5`; see "Sync with Telegram 13.5" below). Needs WebRTC M159. Ours: branch `nanogram-shared` (35 commits, 94 files, +4093/-718 at 2026-11-05). One
 implementation for iOS and macOS: the former `nanogram-mac` branch is merged into it (ee0216b). History of changes:
 [CHANGELOG.md](CHANGELOG.md). Format: docs/fork-records.md in klaipher/nanogram.
 
@@ -17,7 +17,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 
 ### macOS platform layer
 - What: ScreenCaptureKit screen sharing (GPU scale and convert, `SCShareableContent` picker), VideoToolbox decoders and
-  H.265 encoder recovery, low-latency VideoToolbox rate control for call video, Metal renderer converts YCbCr with the
+  H.265 encoder recovery (the livestream VideoToolbox decode went with upstream's old livestream player in the 13.5 sync), low-latency VideoToolbox rate control for call video, Metal renderer converts YCbCr with the
   frame's matrix and range (NV12 without a CPU copy), stable 720p30 camera format started off the main thread.
 - Where: `tgcalls/platform/darwin/`, `macos/`, `Package.swift` (SwiftPM package for the Mac app).
 - Why: the Mac app has no platform layer upstream; battery and latency on Apple Silicon.
@@ -47,9 +47,9 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - What: macOS builds against `klaipher/webrtc` (submodules/webrtc in the Mac app; libtg_owt.a is still the output name of core-xprojects/webrtc/webrtc/build.sh). The TGCALLS SEAM-less path is selected by `TGCALLS_WEBRTC_WITHOUT_TELEGRAM_SEAMS` in `Package.swift`; the iOS build uses the same fork through Bazel.
 - Sync: seams must exist on both sides; see `NANOGRAM-CHANGES.md` in klaipher/webrtc and klaipher/tg_owt.
 
-### Legacy v1 calls
-- What: arm64 uses the hardware H.264 encoder (`supportsEncoding(H264)` no longer inverted); x86_64 keeps the upstream H.264-only offer (pending the owner).
-- Where: `tgcalls/legacy`/`platform/darwin` (check).
+### Legacy v1 calls (gone)
+- Upstream removed the legacy engine (2.7.7/5.0.0) in ffbf1c8 (13.5 sync); our arm64 H.264 change went with it.
+  `DarwinInterface::supportsEncoding` still decides through `DarwinCodecSupport.h` (upstream's rule).
 
 ### 1:1 screen share by protocol version
 
@@ -57,6 +57,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Thermal ladder: `videoLadderFormat`/`thermalCameraFpsCap` take `isScreen`; a screen share keeps its size and drops frame rate only (level 2: 15 fps, level 3: 10 fps), with the ladder switch on. Only the frame-rate request to the video source applies to screen captures; the Darwin camera-rate cap (`setMaximumFrameRate`) is camera-only, so capture itself is not slowed. Host test `tests/call_system_policy`.
 
 - `tgcalls/ScreenSharePolicy.h` (host test `tests/screen_share_policy`, Bazel `screen_share_policy_test`): version to screen mode. `macos/Sources/OngoingCallThreadLocalContext.mm` passes `isScreenCapture` for `desktop_capturer_` ids in `Create` and `switchToDevice`.
+- Since the 13.5 sync upstream sends a screen capture on 10/11 (and 14) itself, but on iOS only (`kIosPrivateCallScreencast`, `group/ScreencastSendParameters.h`); ours sends it on every platform: iOS with upstream's encoding, others with the settings below. `ScreenSharePolicy.h` maps 2.7.7/5.0.0 to `NotSupported` (legacy engine gone).
 - `InstanceV2ReferenceImpl::setVideoCapture` (10.0.0/11.0.0): a screen capture used to fall into an empty branch and nothing was sent. It now uses the single video transceiver with content hint `kDetailed` (sets `is_screencast`), `MAINTAIN_RESOLUTION` and a 2 Mbps ceiling (camera: 1200 Kibit/s, `1200 * 1024` bps, as before).
 - `InstanceV2Impl` (7/8/9/12/13) keeps its separate screencast channel; the peer treats any incoming video content as its incoming video, so it shows the screen. 14.0.0 (CompatImpl) still drops screen captures and 18/19 are untouched: not registered on the Mac; iOS behaves as before.
 - Each of InstanceImpl, InstanceV2Impl and InstanceV2ReferenceImpl writes `Call: negotiated version X, screen share mode Y` to the call log when created.
@@ -69,19 +70,20 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Sync: take Telegram's `InstanceV2CompatImpl.cpp` as it is and re-apply those five ours-only lines; keep 14.0.0 on the framing Telegram's clients use (`CompatSignalingFraming.h`), since the server pairs a 14.0.0 end with an 8.0.0 one. The three test mains (`SignalingSctpOptionsTest`, `CompatSignalingFramingTest`, `ContentNegotiationTest`) must stay excluded in `Package.swift`.
 
 ### One engine for Android too
-- What: the Android line is merged in. `makeVideoSource(thread, thread, screencapture)`; `Descriptor` carries both the single and the two-level audio-level callbacks; WebRTC's `OnRenegotiationNeeded` waits for a quiet stable state like capture changes; the Android platform layer (`tgcalls/platform/android/`) lives here unchanged; Android-only (`WEBRTC_ANDROID`) in shared files: the video sink does not replay its last frame to a late sink, video descriptions with empty `ssrcGroups` are ignored, `InstanceV2Impl` destroys the outgoing video/screencast channels when capture changes or video turns off, and `_currentUncroppedSink` is a `shared_ptr` (the capturer holds the only other reference). Apple keeps shared behaviour. `tools/build_wasm_core.sh` (iOS genrule flags) and `tools/check_android_cmake.sh` support the wasm blob and the Android CMake list.
+- What: the Android line is merged in. `makeVideoSource` is upstream's two-argument form again since the 13.5 sync (upstream's Android finds a capturer's Java source from the proxy); `Descriptor` carries both the single and the two-level audio-level callbacks; WebRTC's `OnRenegotiationNeeded` waits for a quiet stable state like capture changes; the Android platform layer (`tgcalls/platform/android/`) lives here unchanged; Android-only (`WEBRTC_ANDROID`) in shared files: the video sink does not replay its last frame to a late sink, video descriptions with empty `ssrcGroups` are ignored, `InstanceV2Impl` destroys the outgoing video/screencast channels when capture changes or video turns off, and `_currentUncroppedSink` is a `shared_ptr` (the capturer holds the only other reference). Apple keeps shared behaviour. `tools/build_wasm_core.sh` (iOS genrule flags) and `tools/check_android_cmake.sh` support the wasm blob and the Android CMake list.
 - Where: `tgcalls/Instance.h`, `Manager.cpp`, `MediaManager.*`, `platform/*/`, `v2/InstanceV2*Impl.cpp`, `group/GroupInstanceCustomImpl.cpp`.
 - Why: one source for the three apps, so a call fix lands once.
 - Upstream: no.
 - Sync: per-file resolutions in docs/NANOGRAM-MERGE.md. Android CMake stays `-std=c++17`.
 - Package manifest: the macOS `Package.swift` excludes `ios/` (the iOS bridge lives in the same tree; Bazel builds it, SwiftPM must not).
 
-### Livestream decoder null guard
-- What: `AudioStreamingPartPersistentDecoder` checks that the audio codec context exists before sending a packet; a livestream whose codec fails to open no longer crashes in `avcodec_send_packet`.
-- Why: crash fix shared by iOS, macOS and Android.
-- Where: `tgcalls/group/AudioStreamingPartPersistentDecoder.cpp` (commit 4f251c4).
-- Upstream: no. Source: Mercurygram ea4c440b6 (GPL-2.0), same fix reimplemented, not copied; attribution kept here and in the commit message.
-- Sync: drop ours if Telegram ships the same guard.
+### Livestream decoder null guard and livestream player policies (gone)
+- Upstream moved broadcast (livestream) playback out of tgcalls in 74e8614 (13.5 sync): `AudioStreamingPartPersistentDecoder`
+  (our null-codec guard 4f251c4, after Mercurygram ea4c440b6), `StreamingMediaContext` and `VideoStreamingPart` (hidden-stream
+  decode suspend, render loop, bounded frames per tick, skipped-part flush, VideoToolbox decode) no longer exist here.
+  `group/LivestreamDecodePolicy.h` and `group/StreamRenderPolicy.h` and their host tests remain, unused.
+- Sync: re-apply what still matters on the app-side player (`submodules/TgVoipWebrtc/BroadcastMedia` in the app) or delete
+  the two headers.
 
 ### Start bitrate when 1:1 video starts
 - What: `InstanceV2Impl` raises the transport start bitrate to 600 kbps (camera) or 700 kbps (screen share) when outgoing video turns on or its send channel is created for a capture that is on, only if the current estimate is below that; never on renegotiation, never downward. Upstream's `adjustBitratePreferences` sets no start bitrate (InstanceV2ReferenceImpl has it commented out), so official clients start video at the current estimate, which an audio-only phase can collapse to about 90 kbps.
@@ -94,6 +96,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - What: `Instance::collectMediaStatsForTesting(completion)`, a virtual with a default that reports `[]`: the engine's media stats as JSON in WebRTC's RTCStats field names. InstanceV2Impl (7/8/9/12/13) builds it from its voice/video channels' `GetStats` on the worker thread; InstanceV2CompatImpl (14.0.0) and InstanceV2ReferenceImpl (10/11) return `PeerConnection::GetStats` as JSON (`tgcalls/v2/MediaStatsForTesting.h`). Only the CLI testbench (`tools/cli`, `--quality`) calls it; no app path changes.
 - Where: `tgcalls/Instance.h`, `tgcalls/v2/InstanceV2Impl.{h,cpp}`, `tgcalls/v2/InstanceV2CompatImpl.{h,cpp}`, `tgcalls/v2/InstanceV2ReferenceImpl.{h,cpp}`, `tgcalls/v2/MediaStatsForTesting.h`; the CLI side in `tools/cli/` (impaired_network, media_impairment, quality_report, cli_audio, run-quality-matrix.sh, score_playout.py).
 - Why: measure call audio/video quality (NetEq concealment, jitter buffer, freezes, PESQ on recorded playout) under loss and limited bandwidth before shipping engine changes.
+- Since the 13.5 sync the three shared flag names are parsed once by ours and mirrored into upstream's `gGroupDred`; group mode applies them through upstream's split-aware `sfuSetNetworkParams`; `--split` refuses the impairment and quality flags.
 - Upstream: no. Upstream 35ec5ab has the group-mode flags `--egress-loss`, `--ingress-loss`, `--ingress-bandwidth` (mixed with Opus DRED, on WebRTC M159); ours keeps the names and meaning, without DRED, and adds them to p2p/reflector.
 - Sync: an upstream engine that replaces one of the three files must keep the override (a missing one silently reports `[]`, which the CLI prints as `stats unavailable`/`NA`). On a WebRTC upgrade, the `cricket::*ReceiverInfo` field names used by InstanceV2Impl's mapping may move.
 
@@ -102,5 +105,10 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Where: `tgcalls/AudioLossPolicy.h` (the packet length, the trial, the parameter name, with the testbench numbers), `tgcalls/v2/InstanceV2Impl.cpp` (field trials now set after the custom parameters are parsed), `tgcalls/v2/InstanceV2CompatImpl.cpp`, `tgcalls/v2/InstanceV2ReferenceImpl.cpp`; host test `tests/audio_loss_policy/`.
 - Why: CLI testbench (PESQ wide-band, 2026-12-01): at 15% loss the peer hears an 8.0.0 call at 2.86 instead of 1.78 with 20 ms packets, and at 3.33 when the receiver also runs deep PLC; 14.0.0 goes from 2.34 to 2.97 with deep PLC. Cost: 20 ms packets are ~50 instead of ~17 packets/s, ~+16 kbit/s of headers each way and ~+9% call-process CPU on the host (what 14.0.0 already costs); deep PLC is within noise at 0% loss and ~+2% CPU at 15%.
 - Upstream: no. Upstream keeps 60 ms in InstanceV2Impl on every branch (development, calls-engine, android-m159, macos/development-m159). Its development branch adds Opus DRED with `WebRTC-Audio-OpusGeneratePlc` on WebRTC M159 (`group/GroupOpusDred.h`, weights passed in at runtime); ours is the receive-side half on M123 with the weights built into libopus.
-- Sync: keep. On a WebRTC upgrade to Telegram's M159, their `dnn_weights` decoder config replaces our complexity patch; keep the trial's complexity parameter or set the complexity there.
+- Sync: keep. Since the 13.5 sync (M159) InstanceV2Impl and InstanceV2CompatImpl set the trial with `DeprecatedGlobalFieldTrials::Set`; InstanceV2ReferenceImpl has per-call trials (upstream's `CreateP2PFieldTrials`, DRED), wrapped by `NeuralPlcFieldTrials` in its .cpp, which answers only `WebRTC-Audio-OpusGeneratePlc` (`kOpusGeneratePlcTrialKey`/`Value`). The webrtc fork's decoder-complexity patch must be carried onto M159, where the Opus decoder also takes DRED `dnn_weights`.
 
+### Sync with Telegram 13.5 (tgcalls 9437d612)
+- What: upstream's 13.5 engine merged as a whole (branch `sync-13.5`, merge base 8d6dd4c6): WebRTC M159, the legacy engine and in-tgcalls livestream playback removed, AV1, Opus DRED (group, 10/11), iOS screencast changes, SCTP fast path, per-call field trials in InstanceV2ReferenceImpl, the CLI's split-process matrix. Details and every conflict resolution: CHANGELOG.md, Unreleased.
+- Where ours now differs because of the merge: `NeuralPlcFieldTrials` (InstanceV2ReferenceImpl.cpp); our trial strings after custom-parameter parsing in InstanceV2Impl/InstanceV2CompatImpl; the 10/11 screen path on non-iOS; `configureDebugLogging` in every engine; APM policy through `BuiltinAudioProcessingBuilder`; the MtProto seam guard (`SWIFT_PACKAGE` or `TGCALLS_WEBRTC_WITHOUT_TELEGRAM_SEAMS`); CLI flag parsing and `ToneRenderer`/`PlayoutRenderer` selection.
+- `ios/` follows Telegram-iOS 13.5's bridge (`MediaStreaming` removed; `BroadcastAudioChildModule.h`, `SharedAudioDeviceMixer`, `BroadcastAudioCoreC.h`, `BroadcastMediaC.h`, `dcsctp_registrations_test.sh` added); the app's `submodules/TgVoipWebrtc/BroadcastAudio` and `BroadcastMedia` (upstream's player) live in the app, not here.
+- Sync: the webrtc pin must be M159 with our patches; Android's JNI must drop its use of `AndroidContext::audioStreamTasks`/`videoStreamTasks` and the removed streaming classes.

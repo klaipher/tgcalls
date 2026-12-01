@@ -23,10 +23,10 @@ static const double TGScreenCaptureFramesPerSecond = 25.0;
 
 static int64_t TGScreenCaptureHostClockNs() {
     CMTime now = CMClockGetTime(CMClockGetHostTimeClock());
-    return (int64_t)(CMTimeGetSeconds(now) * (double)rtc::kNumNanosecsPerSec);
+    return (int64_t)(CMTimeGetSeconds(now) * (double)webrtc::kNumNanosecsPerSec);
 }
 
-static tgcalls::DarwinVideoTrackSource *getScreenCaptureVideoSource(const rtc::scoped_refptr<webrtc::VideoTrackSourceInterface> nativeSource) {
+static tgcalls::DarwinVideoTrackSource *getScreenCaptureVideoSource(const webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> nativeSource) {
     webrtc::VideoTrackSourceProxy *proxySource = static_cast<webrtc::VideoTrackSourceProxy *>(nativeSource.get());
     return static_cast<tgcalls::DarwinVideoTrackSource *>(proxySource->internal());
 }
@@ -35,10 +35,10 @@ static tgcalls::DarwinVideoTrackSource *getScreenCaptureVideoSource(const rtc::s
 @end
 
 @implementation ScreenCaptureKitCapturer {
-    rtc::scoped_refptr<webrtc::VideoTrackSourceInterface> _trackSource;
+    webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> _trackSource;
     long long _sourceId;
     bool _sourceIsWindow;
-    std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> _uncroppedSink;
+    std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> _uncroppedSink;
     std::function<void()> _onFatalError;
     std::function<void(bool)> _onPause;
     dispatch_queue_t _queue;
@@ -60,7 +60,7 @@ static tgcalls::DarwinVideoTrackSource *getScreenCaptureVideoSource(const rtc::s
     return ![[NSUserDefaults standardUserDefaults] boolForKey:TGScreenCaptureLegacyDefaultsKey];
 }
 
-- (instancetype)initWithSource:(rtc::scoped_refptr<webrtc::VideoTrackSourceInterface>)trackSource captureSource:(tgcalls::DesktopCaptureSource)captureSource {
+- (instancetype)initWithSource:(webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface>)trackSource captureSource:(tgcalls::DesktopCaptureSource)captureSource {
     self = [super init];
     if (self != nil) {
         _trackSource = trackSource;
@@ -86,7 +86,7 @@ static tgcalls::DarwinVideoTrackSource *getScreenCaptureVideoSource(const rtc::s
     _onPause = pause;
 }
 
-- (void)setUncroppedSink:(std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>>)sink {
+- (void)setUncroppedSink:(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>>)sink {
     dispatch_async(_queue, ^{
         self->_uncroppedSink = sink;
     });
@@ -264,15 +264,15 @@ static tgcalls::DarwinVideoTrackSource *getScreenCaptureVideoSource(const rtc::s
     int width = (int)CVPixelBufferGetWidth(pixelBuffer);
     int height = (int)CVPixelBufferGetHeight(pixelBuffer);
     TGRTCCVPixelBuffer *rtcPixelBuffer = [[TGRTCCVPixelBuffer alloc] initWithPixelBuffer:pixelBuffer adaptedWidth:width adaptedHeight:height cropWidth:width cropHeight:height cropX:0 cropY:0];
-    int64_t timeStampNs = (int64_t)(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer)) * rtc::kNumNanosecsPerSec);
+    int64_t timeStampNs = (int64_t)(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer)) * webrtc::kNumNanosecsPerSec);
     RTCVideoFrame *videoFrame = [[RTCVideoFrame alloc] initWithBuffer:rtcPixelBuffer rotation:RTCVideoRotation_0 timeStampNs:timeStampNs];
 
     if (_uncroppedSink) {
-        rtc::scoped_refptr<webrtc::VideoFrameBuffer> buffer(new rtc::RefCountedObject<webrtc::ObjCFrameBuffer>(videoFrame.buffer));
+        webrtc::scoped_refptr<webrtc::VideoFrameBuffer> buffer(new webrtc::RefCountedObject<webrtc::ObjCFrameBuffer>(videoFrame.buffer));
         _uncroppedSink->OnFrame(webrtc::VideoFrame::Builder()
                                 .set_video_frame_buffer(buffer)
                                 .set_rotation(webrtc::kVideoRotation_0)
-                                .set_timestamp_us(timeStampNs / rtc::kNumNanosecsPerMicrosec)
+                                .set_timestamp_us(timeStampNs / webrtc::kNumNanosecsPerMicrosec)
                                 .build());
     }
     getScreenCaptureVideoSource(_trackSource)->OnCapturedFrame(videoFrame);

@@ -18,23 +18,19 @@ namespace tgcalls {
 namespace screenshare {
 
 enum class ScreenMode {
-    // 2.7.7, 5.0.0 (MediaManager): one video stream; the flag only raises the bitrate floor and start to 700 kbps.
-    BitrateFloorOnVideo,
     // 7, 8, 9, 12, 13 (InstanceV2Impl): a separate screencast channel (screencast content type, maintain
     // resolution). The peer shows it as its incoming video and takes the screencast media state.
     SeparateScreencastChannel,
     // 10, 11 (InstanceV2ReferenceImpl): the single video transceiver carries the screen with screen-content
     // settings (detailed content hint, maintain resolution, higher bitrate ceiling).
     ScreenSettingsOnVideoChannel,
-    // Any other version (14.0.0 compat drops screen captures; 18/19 and unknown versions are not handled): the
+    // Any other version (14.0.0 compat drops screen captures except on iOS, where upstream sends them as video;
+    // 18/19, unknown versions, and 2.7.7/5.0.0, whose legacy engine left tgcalls in Telegram's 13.5): the
     // screen is not sent. Nothing enforces this at the call site; the value documents it and names the log line.
     NotSupported,
 };
 
 inline ScreenMode chooseScreenMode(const std::string &version) {
-    if (version == "2.7.7" || version == "5.0.0") {
-        return ScreenMode::BitrateFloorOnVideo;
-    }
     if (version == "7.0.0" || version == "8.0.0" || version == "9.0.0" || version == "12.0.0" || version == "13.0.0") {
         return ScreenMode::SeparateScreencastChannel;
     }
@@ -44,12 +40,9 @@ inline ScreenMode chooseScreenMode(const std::string &version) {
     return ScreenMode::NotSupported;
 }
 
-// The implementation class a version is registered by (what InstanceImpl/InstanceV2Impl/InstanceV2ReferenceImpl
+// The implementation class a version is registered by (what InstanceV2Impl/InstanceV2ReferenceImpl
 // return from their getVersions), or "none".
 inline const char *implementationFor(const std::string &version) {
-    if (version == "2.7.7" || version == "5.0.0") {
-        return "InstanceImpl";
-    }
     if (version == "7.0.0" || version == "8.0.0" || version == "9.0.0" || version == "12.0.0" || version == "13.0.0") {
         return "InstanceV2Impl";
     }
@@ -65,8 +58,6 @@ inline bool screenIsSent(ScreenMode mode) {
 
 inline const char *screenModeName(ScreenMode mode) {
     switch (mode) {
-        case ScreenMode::BitrateFloorOnVideo:
-            return "bitrate-floor-on-video";
         case ScreenMode::SeparateScreencastChannel:
             return "separate-screencast-channel";
         case ScreenMode::ScreenSettingsOnVideoChannel:

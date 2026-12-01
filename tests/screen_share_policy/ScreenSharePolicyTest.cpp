@@ -18,9 +18,12 @@ int g_failures = 0;
 
 using namespace tgcalls::screenshare;
 
-void TestLegacyVersionsRaiseTheBitrateFloorOnly() {
-    CHECK_TRUE(chooseScreenMode("2.7.7") == ScreenMode::BitrateFloorOnVideo);
-    CHECK_TRUE(chooseScreenMode("5.0.0") == ScreenMode::BitrateFloorOnVideo);
+// The legacy engine (2.7.7, 5.0.0) left tgcalls in Telegram's 13.5 (upstream ffbf1c8): nothing registers them.
+void TestLegacyVersionsAreGone() {
+    CHECK_TRUE(chooseScreenMode("2.7.7") == ScreenMode::NotSupported);
+    CHECK_TRUE(chooseScreenMode("5.0.0") == ScreenMode::NotSupported);
+    CHECK_TRUE(std::strcmp(implementationFor("2.7.7"), "none") == 0);
+    CHECK_TRUE(std::strcmp(implementationFor("5.0.0"), "none") == 0);
 }
 
 void TestV2VersionsUseTheScreencastChannel() {
@@ -35,7 +38,7 @@ void TestReferenceVersionsCarryTheScreenOnTheVideoChannel() {
 }
 
 void TestEveryVersionTheMacRegistersSendsTheScreen() {
-    for (const char *version : {"2.7.7", "5.0.0", "7.0.0", "8.0.0", "9.0.0", "10.0.0", "11.0.0", "12.0.0", "13.0.0"}) {
+    for (const char *version : {"7.0.0", "8.0.0", "9.0.0", "10.0.0", "11.0.0", "12.0.0", "13.0.0"}) {
         CHECK_TRUE(screenIsSent(chooseScreenMode(version)));
     }
 }
@@ -47,13 +50,11 @@ void TestOtherVersionsAreNotSupported() {
     }
 }
 
-// Pins which implementation class registers each version (the lists in getVersions of InstanceImpl,
+// Pins which implementation class registers each version (the lists in getVersions of
 // InstanceV2Impl and InstanceV2ReferenceImpl) and that each implementation takes the screen path of its mode.
 void TestEachVersionTakesItsImplementationsScreenPath() {
     struct Row { const char *version; const char *implementation; ScreenMode mode; };
     const Row rows[] = {
-        {"2.7.7", "InstanceImpl", ScreenMode::BitrateFloorOnVideo},
-        {"5.0.0", "InstanceImpl", ScreenMode::BitrateFloorOnVideo},
         {"7.0.0", "InstanceV2Impl", ScreenMode::SeparateScreencastChannel},
         {"8.0.0", "InstanceV2Impl", ScreenMode::SeparateScreencastChannel},
         {"9.0.0", "InstanceV2Impl", ScreenMode::SeparateScreencastChannel},
@@ -73,13 +74,12 @@ void TestEachVersionTakesItsImplementationsScreenPath() {
 
 void TestModeNamesAreDistinct() {
     const ScreenMode modes[] = {
-        ScreenMode::BitrateFloorOnVideo,
         ScreenMode::SeparateScreencastChannel,
         ScreenMode::ScreenSettingsOnVideoChannel,
         ScreenMode::NotSupported,
     };
-    for (int i = 0; i < 4; i++) {
-        for (int j = i + 1; j < 4; j++) {
+    for (int i = 0; i < 3; i++) {
+        for (int j = i + 1; j < 3; j++) {
             CHECK_TRUE(std::strcmp(screenModeName(modes[i]), screenModeName(modes[j])) != 0);
         }
     }
@@ -88,7 +88,7 @@ void TestModeNamesAreDistinct() {
 void TestLogLine() {
     CHECK_TRUE(callLogLine("10.0.0") == "Call: negotiated version 10.0.0, screen share mode screen-settings-on-video-channel");
     CHECK_TRUE(callLogLine("9.0.0") == "Call: negotiated version 9.0.0, screen share mode separate-screencast-channel");
-    CHECK_TRUE(callLogLine("5.0.0") == "Call: negotiated version 5.0.0, screen share mode bitrate-floor-on-video");
+    CHECK_TRUE(callLogLine("5.0.0") == "Call: negotiated version 5.0.0, screen share mode not-supported");
     CHECK_TRUE(callLogLine("14.0.0") == "Call: negotiated version 14.0.0, screen share mode not-supported");
     CHECK_TRUE(callLogLine("") == "Call: negotiated version (none), screen share mode not-supported");
 }
@@ -100,7 +100,7 @@ void TestScreenBitrateCeilingIsAboveTheCameraCeiling() {
 } // namespace
 
 int main() {
-    TestLegacyVersionsRaiseTheBitrateFloorOnly();
+    TestLegacyVersionsAreGone();
     TestV2VersionsUseTheScreencastChannel();
     TestReferenceVersionsCarryTheScreenOnTheVideoChannel();
     TestEveryVersionTheMacRegistersSendsTheScreen();

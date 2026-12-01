@@ -36,6 +36,7 @@
 
 #include <atomic>
 
+#include "api/video/video_timing.h"
 #include "common_video/h264/h264_bitstream_parser.h"
 
 #include "api/video_codecs/h264_profile_level_id.h"
@@ -342,6 +343,7 @@ static bool TGRTCH264UsesLowLatencyRateControl(const webrtc::H264ProfileLevelId 
 
 @implementation TGRTCVideoEncoderH264 {
   RTCVideoCodecInfo *_codecInfo;
+  bool _screenContent;
   std::unique_ptr<webrtc::BitrateAdjuster> _bitrateAdjuster;
   uint32_t _targetBitrateBps;
   uint32_t _encoderBitrateBps;
@@ -350,7 +352,7 @@ static bool TGRTCH264UsesLowLatencyRateControl(const webrtc::H264ProfileLevelId 
   uint32_t _encoderFrameRate;
   uint32_t _maxAllowedFrameRate;
   RTCH264PacketizationMode _packetizationMode;
-  absl::optional<webrtc::H264ProfileLevelId> _profile_level_id;
+  std::optional<webrtc::H264ProfileLevelId> _profile_level_id;
   // Low-latency rate control (Q6) and real-time mode; both false is the standard mode this encoder had before Q6.
   bool _usesLowLatencyRateControl;
   bool _usesRealTimeEncoding;
@@ -379,8 +381,13 @@ static bool TGRTCH264UsesLowLatencyRateControl(const webrtc::H264ProfileLevelId 
 // conditions, 0.95 seems to give us better overall bitrate over long periods
 // of time.
 - (instancetype)initWithCodecInfo:(RTCVideoCodecInfo *)codecInfo {
+  return [self initWithCodecInfo:codecInfo screenContent:false];
+}
+
+- (instancetype)initWithCodecInfo:(RTCVideoCodecInfo *)codecInfo screenContent:(bool)screenContent {
   if (self = [super init]) {
     _codecInfo = codecInfo;
+    _screenContent = screenContent;
     _bitrateAdjuster.reset(new webrtc::BitrateAdjuster(.5, .95));
     _rebuildInStandardModeRequested.store(false);
     _packetizationMode = RTCH264PacketizationModeNonInterleaved;
@@ -532,7 +539,7 @@ static bool TGRTCH264UsesLowLatencyRateControl(const webrtc::H264ProfileLevelId 
     }
   }
 
-  CMTime presentationTimeStamp = CMTimeMake(frame.timeStampNs / rtc::kNumNanosecsPerMillisec, 1000);
+  CMTime presentationTimeStamp = CMTimeMake(frame.timeStampNs / webrtc::kNumNanosecsPerMillisec, 1000);
   CFDictionaryRef frameProperties = nullptr;
   if (isKeyframeRequired) {
     CFTypeRef keys[] = {kVTEncodeFrameOptionKey_ForceKeyFrame};
@@ -545,7 +552,7 @@ static bool TGRTCH264UsesLowLatencyRateControl(const webrtc::H264ProfileLevelId 
                                               codecSpecificInfo,
                                               _width,
                                               _height,
-                                              frame.timeStampNs / rtc::kNumNanosecsPerMillisec,
+                                              frame.timeStampNs / webrtc::kNumNanosecsPerMillisec,
                                               frame.timeStamp,
                                               frame.rotation));
   encodeParams->codecSpecificInfo.packetizationMode = _packetizationMode;
@@ -835,6 +842,17 @@ static_assert(kVTInvalidSessionErr == tgcalls::kStatusInvalidSession && kVTVideo
                          ExtractProfile(*_profile_level_id));
   }
   SetVTSessionProperty(_compressionSession, kVTCompressionPropertyKey_AllowFrameReordering, false);
+  if (_screenContent) {
+    // See initWithCodecInfo:screenContent:.
+    if (@available(iOS 15.0, macOS 12.0, *)) {
+      const int32_t minimumQp = 20;
+      CFNumberRef value = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &minimumQp);
+      OSStatus status = VTSessionSetProperty(_compressionSession, kVTCompressionPropertyKey_MinAllowedFrameQP, value);
+      CFRelease(value);
+      RTC_LOG(LS_INFO) << "TGRTCVideoEncoderH264: screen content, no data rate limits, minimum frame QP " << minimumQp
+          << (status == noErr ? "" : " (not supported: " + std::to_string(status) + ")");
+    }
+  }
   [self setEncoderBitrateBps:_targetBitrateBps frameRate:_encoderFrameRate];
   // TODO(tkchin): Look at entropy mode and colorspace matrices.
   // TODO(tkchin): Investigate to see if there's any way to make this work.
@@ -883,6 +901,13 @@ static_assert(kVTInvalidSessionErr == tgcalls::kStatusInvalidSession && kVTVideo
     if (_maxAllowedFrameRate > 0) {
       SetVTSessionProperty(
           _compressionSession, kVTCompressionPropertyKey_ExpectedFrameRate, frameRate);
+    }
+
+    if (_screenContent) {
+      // No data rate limits for a screen capture: see initWithCodecInfo:screenContent:.
+      _encoderBitrateBps = bitrateBps;
+      _encoderFrameRate = frameRate;
+      return;
     }
 
     // TODO(tkchin): Add a helper method to set array value.
@@ -952,7 +977,7 @@ static_assert(kVTInvalidSessionErr == tgcalls::kStatusInvalidSession && kVTVideo
     RTC_LOG(LS_INFO) << "Generated keyframe";
   }
 
-  __block std::unique_ptr<rtc::Buffer> buffer = std::make_unique<rtc::Buffer>();
+  __block std::unique_ptr<webrtc::Buffer> buffer = std::make_unique<webrtc::Buffer>();
   {
 	bool result = webrtc::H264CMSampleBufferToAnnexBBuffer(sampleBuffer, isKeyframe, buffer.get());
     if (!result) {

@@ -24,7 +24,7 @@ namespace tgcalls {
 // the destructor waits for the worker thread, so no task touches the audio state afterwards.
 class SoftwareNoiseSuppressionFallback {
 public:
-    SoftwareNoiseSuppressionFallback(rtc::Thread *workerThread, webrtc::AudioState *audioState, const char *callKind) :
+    SoftwareNoiseSuppressionFallback(webrtc::Thread *workerThread, webrtc::AudioState *audioState, const char *callKind) :
     _workerThread(workerThread),
     _alive(std::make_shared<std::atomic<bool>>(true)) {
         auto alive = _alive;
@@ -63,7 +63,7 @@ public:
     SoftwareNoiseSuppressionFallback &operator=(const SoftwareNoiseSuppressionFallback &) = delete;
 
 private:
-    rtc::Thread *_workerThread = nullptr;
+    webrtc::Thread *_workerThread = nullptr;
     std::shared_ptr<std::atomic<bool>> _alive;
     int _observerId = 0;
 };

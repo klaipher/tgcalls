@@ -33,35 +33,35 @@ namespace {
 // A datagram socket that sends through the direction's model: dropped packets are reported as
 // sent (the network lost them, not the socket), delayed ones go out from a task on the network
 // thread at their delivery time. Everything else is the wrapped PhysicalSocket.
-class ImpairedSocket final : public rtc::AsyncSocketAdapter {
+class ImpairedSocket final : public webrtc::AsyncSocketAdapter {
 public:
-    ImpairedSocket(rtc::Socket *socket, std::shared_ptr<DirectionImpairment> impairment) :
-        rtc::AsyncSocketAdapter(socket), impairment_(std::move(impairment)) {
+    ImpairedSocket(webrtc::Socket *socket, std::shared_ptr<DirectionImpairment> impairment) :
+        webrtc::AsyncSocketAdapter(socket), impairment_(std::move(impairment)) {
     }
 
     int Send(const void *pv, size_t cb) override {
         return impairedSend(pv, cb, nullptr);
     }
 
-    int SendTo(const void *pv, size_t cb, const rtc::SocketAddress &addr) override {
+    int SendTo(const void *pv, size_t cb, const webrtc::SocketAddress &addr) override {
         return impairedSend(pv, cb, &addr);
     }
 
 private:
-    int impairedSend(const void *pv, size_t cb, const rtc::SocketAddress *addr) {
-        const int64_t nowUs = rtc::TimeMicros();
+    int impairedSend(const void *pv, size_t cb, const webrtc::SocketAddress *addr) {
+        const int64_t nowUs = webrtc::TimeMicros();
         const auto decision = impairment_->process(nowUs, static_cast<const uint8_t *>(pv), cb);
         if (decision.verdict != PacketVerdict::Deliver) {
             return static_cast<int>(cb);
         }
-        rtc::Thread *thread = rtc::Thread::Current();
+        webrtc::Thread *thread = webrtc::Thread::Current();
         const int64_t delayUs = decision.deliverAtUs - nowUs;
         if (delayUs <= 0 || thread == nullptr) {
             return addr ? GetSocket()->SendTo(pv, cb, *addr) : GetSocket()->Send(pv, cb);
         }
         auto data = std::make_shared<std::vector<uint8_t>>(static_cast<const uint8_t *>(pv), static_cast<const uint8_t *>(pv) + cb);
         const bool hasAddress = addr != nullptr;
-        const rtc::SocketAddress address = addr ? *addr : rtc::SocketAddress();
+        const webrtc::SocketAddress address = addr ? *addr : webrtc::SocketAddress();
         thread->PostDelayedHighPrecisionTask(webrtc::SafeTask(safety_.flag(), [this, data, hasAddress, address]() {
             // A failure here (EWOULDBLOCK) is a loss on a real link too.
             if (hasAddress) {
@@ -77,14 +77,14 @@ private:
     webrtc::ScopedTaskSafety safety_;
 };
 
-class ImpairedSocketServer final : public rtc::SocketServer {
+class ImpairedSocketServer final : public webrtc::SocketServer {
 public:
     explicit ImpairedSocketServer(std::shared_ptr<DirectionImpairment> impairment) :
-        inner_(std::make_unique<rtc::PhysicalSocketServer>()), impairment_(std::move(impairment)) {
+        inner_(std::make_unique<webrtc::PhysicalSocketServer>()), impairment_(std::move(impairment)) {
     }
 
-    rtc::Socket *CreateSocket(int family, int type) override {
-        rtc::Socket *socket = inner_->CreateSocket(family, type);
+    webrtc::Socket *CreateSocket(int family, int type) override {
+        webrtc::Socket *socket = inner_->CreateSocket(family, type);
         if (socket == nullptr || type != SOCK_DGRAM || !impairment_) {
             // TCP is left alone: the call's media runs on UDP here, and a TCP stream would need
             // its own model (in-order, retransmitted), not datagram loss.
@@ -93,7 +93,7 @@ public:
         return new ImpairedSocket(socket, impairment_);
     }
 
-    void SetMessageQueue(rtc::Thread *queue) override {
+    void SetMessageQueue(webrtc::Thread *queue) override {
         inner_->SetMessageQueue(queue);
     }
 
@@ -106,36 +106,36 @@ public:
     }
 
 private:
-    const std::unique_ptr<rtc::PhysicalSocketServer> inner_;
+    const std::unique_ptr<webrtc::PhysicalSocketServer> inner_;
     const std::shared_ptr<DirectionImpairment> impairment_;
 };
 
 class ImpairedThreads final : public tgcalls::Threads {
 public:
     ImpairedThreads(const std::string &name, std::shared_ptr<DirectionImpairment> impairment) {
-        media_ = start(rtc::Thread::Create(), "cli-media-" + name);
-        worker_ = start(rtc::Thread::Create(), "cli-work-" + name);
-        network_ = start(std::make_unique<rtc::Thread>(std::make_unique<ImpairedSocketServer>(std::move(impairment))), "cli-net-" + name);
+        media_ = start(webrtc::Thread::Create(), "cli-media-" + name);
+        worker_ = start(webrtc::Thread::Create(), "cli-work-" + name);
+        network_ = start(std::make_unique<webrtc::Thread>(std::make_unique<ImpairedSocketServer>(std::move(impairment))), "cli-net-" + name);
         // The same invoke permissions as tgcalls' own ThreadsImpl.
         media_->AllowInvokesToThread(worker_.get());
         media_->AllowInvokesToThread(network_.get());
         worker_->AllowInvokesToThread(network_.get());
     }
 
-    rtc::Thread *getNetworkThread() override { return network_.get(); }
-    rtc::Thread *getMediaThread() override { return media_.get(); }
-    rtc::Thread *getWorkerThread() override { return worker_.get(); }
+    webrtc::Thread *getNetworkThread() override { return network_.get(); }
+    webrtc::Thread *getMediaThread() override { return media_.get(); }
+    webrtc::Thread *getWorkerThread() override { return worker_.get(); }
 
 private:
-    static std::unique_ptr<rtc::Thread> start(std::unique_ptr<rtc::Thread> thread, const std::string &name) {
+    static std::unique_ptr<webrtc::Thread> start(std::unique_ptr<webrtc::Thread> thread, const std::string &name) {
         thread->SetName(name, nullptr);
         thread->Start();
         return thread;
     }
 
-    std::unique_ptr<rtc::Thread> network_;
-    std::unique_ptr<rtc::Thread> media_;
-    std::unique_ptr<rtc::Thread> worker_;
+    std::unique_ptr<webrtc::Thread> network_;
+    std::unique_ptr<webrtc::Thread> media_;
+    std::unique_ptr<webrtc::Thread> worker_;
 };
 
 } // namespace

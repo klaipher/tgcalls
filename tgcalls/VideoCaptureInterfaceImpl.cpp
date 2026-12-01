@@ -2,8 +2,6 @@
 #include "CallsRuntimeSwitches.h"
 
 #include "VideoCapturerInterface.h"
-#include "Manager.h"
-#include "MediaManager.h"
 #include "platform/PlatformInterface.h"
 #include "StaticThreads.h"
 #include "CallSystemPolicy.h"
@@ -29,7 +27,7 @@ std::vector<VideoCaptureInterfaceImpl *> &captureRegistry() {
 }
 
 VideoCaptureInterfaceObject::VideoCaptureInterfaceObject(std::string deviceId, bool isScreenCapture, std::shared_ptr<PlatformContext> platformContext, Threads &threads)
-: _videoSource(PlatformInterface::SharedInstance()->makeVideoSource(threads.getMediaThread(), threads.getWorkerThread(), isScreenCapture)) {
+: _videoSource(PlatformInterface::SharedInstance()->makeVideoSource(threads.getMediaThread(), threads.getWorkerThread())) {
 	_platformContext = platformContext;
     _thermalLevel = CallsRuntimeSwitches::thermalLevel();
 
@@ -182,7 +180,7 @@ void VideoCaptureInterfaceObject::updateAspectRateAdaptation() {
     }
 }
 
-void VideoCaptureInterfaceObject::setOutput(std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> sink) {
+void VideoCaptureInterfaceObject::setOutput(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> sink) {
 	if (_videoCapturer) {
 		_videoCapturer->setUncroppedOutput(sink);
 	}
@@ -293,7 +291,7 @@ void VideoCaptureInterfaceImpl::setOnIsActiveUpdated(std::function<void(bool)> o
     });
 }
 
-void VideoCaptureInterfaceImpl::setOutput(std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> sink) {
+void VideoCaptureInterfaceImpl::setOutput(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> sink) {
 	_impl.perform([sink](VideoCaptureInterfaceObject *impl) {
 		impl->setOutput(sink);
 	});

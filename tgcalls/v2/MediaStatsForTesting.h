@@ -20,7 +20,7 @@ public:
         _completion(std::move(completion)) {
     }
 
-    void OnStatsDelivered(const rtc::scoped_refptr<const webrtc::RTCStatsReport> &report) override {
+    void OnStatsDelivered(const webrtc::scoped_refptr<const webrtc::RTCStatsReport> &report) override {
         if (_completion) {
             _completion(report ? report->ToJson() : std::string("[]"));
             _completion = nullptr;
@@ -37,7 +37,7 @@ inline void collectPeerConnectionStatsForTesting(webrtc::PeerConnectionInterface
         completion("[]");
         return;
     }
-    peerConnection->GetStats(rtc::make_ref_counted<MediaStatsCallbackForTesting>(std::move(completion)).get());
+    peerConnection->GetStats(webrtc::make_ref_counted<MediaStatsCallbackForTesting>(std::move(completion)).get());
 }
 
 } // namespace tgcalls

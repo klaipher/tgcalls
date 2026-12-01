@@ -23,11 +23,11 @@ _maxBytes(maxBytes) {
 	}
 }
 
-void LogSinkImpl::OnLogMessage(const std::string &msg, rtc::LoggingSeverity severity, const char *tag) {
+void LogSinkImpl::OnLogMessage(const std::string &msg, webrtc::LoggingSeverity severity, const char *tag) {
 	OnLogMessage(std::string(tag) + ": " + msg);
 }
 
-void LogSinkImpl::OnLogMessage(const std::string &message, rtc::LoggingSeverity severity) {
+void LogSinkImpl::OnLogMessage(const std::string &message, webrtc::LoggingSeverity severity) {
 	OnLogMessage(message);
 }
 
@@ -123,11 +123,11 @@ void LogSinkImpl::dropOldestHalf() {
 	_writtenBytes = std::string(marker).size() + tail.size();
 }
 
-void configureDebugLogging(rtc::LoggingSeverity debugBuildSeverity) {
+void configureDebugLogging(webrtc::LoggingSeverity debugBuildSeverity) {
 #ifdef DEBUG
-	rtc::LogMessage::LogToDebug(debugBuildSeverity);
+	webrtc::LogMessage::LogToDebug(debugBuildSeverity);
 #else
-	rtc::LogMessage::LogToDebug(rtc::LS_NONE);
+	webrtc::LogMessage::LogToDebug(webrtc::LS_NONE);
 #endif
 }
 

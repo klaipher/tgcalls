@@ -27,7 +27,7 @@ static void emptyPathKeepsNothing() {
     FilePath path;
     LogSinkImpl sink(path);
     for (int i = 0; i < 100000; i++) {
-        sink.OnLogMessage("(group_instance.cc:1): an INFO line from a WebRTC thread", rtc::LS_INFO);
+        sink.OnLogMessage("(group_instance.cc:1): an INFO line from a WebRTC thread", webrtc::LS_INFO);
     }
     expect(sink.result().size() == 0, "an empty log path keeps no lines in memory");
 }
@@ -44,7 +44,7 @@ static void filePathWritesLines() {
     {
         LogSinkImpl sink(path);
         for (int i = 0; i < 10; i++) {
-            sink.OnLogMessage("line", rtc::LS_INFO);
+            sink.OnLogMessage("line", webrtc::LS_INFO);
         }
         expect(sink.result().size() == 0, "a file log path keeps no lines in memory");
     }
@@ -59,17 +59,17 @@ static void unopenablePathKeepsLines() {
     FilePath path;
     path.data = "/nonexistent-directory-for-tgcalls-test/log.txt";
     LogSinkImpl sink(path);
-    sink.OnLogMessage("line", rtc::LS_INFO);
+    sink.OnLogMessage("line", webrtc::LS_INFO);
     expect(sink.result().find("line") != std::string::npos, "a path that cannot be opened still keeps lines for the debug log");
 }
 
 static void debugLogThresholdFollowsBuild() {
-    rtc::LogMessage::LogToDebug(rtc::LS_INFO);
-    tgcalls::configureDebugLogging(rtc::LS_VERBOSE);
+    webrtc::LogMessage::LogToDebug(webrtc::LS_INFO);
+    tgcalls::configureDebugLogging(webrtc::LS_VERBOSE);
 #ifdef DEBUG
-    expect(rtc::LogMessage::GetLogToDebug() == rtc::LS_VERBOSE, "debug builds print the requested severity to the debug log");
+    expect(webrtc::LogMessage::GetLogToDebug() == webrtc::LS_VERBOSE, "debug builds print the requested severity to the debug log");
 #else
-    expect(rtc::LogMessage::GetLogToDebug() == rtc::LS_NONE, "release builds print nothing to the debug log");
+    expect(webrtc::LogMessage::GetLogToDebug() == webrtc::LS_NONE, "release builds print nothing to the debug log");
     expect(!RTC_LOG_CHECK_LEVEL(LS_INFO), "release builds skip formatting INFO lines when no sink wants them");
 #endif
 }
@@ -92,9 +92,9 @@ static void fileLogKeepsTheTailWithinItsSizeCap() {
     {
         LogSinkImpl sink(path, 4096);
         for (int i = 0; i < 10000; i++) {
-            sink.OnLogMessage("a log line that is long enough to fill the cap quickly " + std::to_string(i) + "\n", rtc::LS_INFO);
+            sink.OnLogMessage("a log line that is long enough to fill the cap quickly " + std::to_string(i) + "\n", webrtc::LS_INFO);
         }
-        sink.OnLogMessage("the very last line\n", rtc::LS_INFO);
+        sink.OnLogMessage("the very last line\n", webrtc::LS_INFO);
         expect(sink.result().size() == 0, "a capped file log still keeps nothing in memory");
     }
     const auto contents = readFile(name.data());
@@ -115,9 +115,9 @@ static void memoryLogKeepsTheTailWithinItsSizeCap() {
     path.data = "/nonexistent-directory-for-tgcalls-test/log.txt";
     LogSinkImpl sink(path, 4096);
     for (int i = 0; i < 10000; i++) {
-        sink.OnLogMessage("a log line that is long enough to fill the cap quickly " + std::to_string(i) + "\n", rtc::LS_INFO);
+        sink.OnLogMessage("a log line that is long enough to fill the cap quickly " + std::to_string(i) + "\n", webrtc::LS_INFO);
     }
-    sink.OnLogMessage("the very last line\n", rtc::LS_INFO);
+    sink.OnLogMessage("the very last line\n", webrtc::LS_INFO);
     const auto result = sink.result();
     expect(result.size() <= 4096 + 128, "the in-memory log is capped too");
     expect(result.find("the very last line") != std::string::npos, "the in-memory log keeps the newest line");

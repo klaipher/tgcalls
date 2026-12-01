@@ -23,7 +23,7 @@ public:
 	void setState(VideoState state);
     void setPreferredAspectRatio(float aspectRatio);
     void setThermalLevel(int level);
-	void setOutput(std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> sink);
+	void setOutput(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> sink);
 	void setStateUpdated(std::function<void(VideoState)> stateUpdated);
     void setRotationUpdated(std::function<void(int)> rotationUpdated);
     void setOnFatalError(std::function<void()> error);
@@ -41,9 +41,9 @@ private:
 #ifdef WEBRTC_ANDROID
 	// Android: the JNI layer passes a temporary sink and the capturer holds the only other
 	// reference; switchToDevice drops it before re-attaching, so a weak_ptr would expire.
-	std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> _currentUncroppedSink;
+	std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> _currentUncroppedSink;
 #else
-	std::weak_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> _currentUncroppedSink;
+	std::weak_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> _currentUncroppedSink;
 #endif
 	std::shared_ptr<PlatformContext> _platformContext;
     std::pair<int, int> _videoCapturerResolution;
@@ -71,7 +71,7 @@ public:
 	void setState(VideoState state) override;
     void setPreferredAspectRatio(float aspectRatio) override;
     void setThermalLevel(int level) override;
-	void setOutput(std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> sink) override;
+	void setOutput(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> sink) override;
     void setOnFatalError(std::function<void()> error) override;
     void setOnPause(std::function<void(bool)> pause) override;
     void setOnIsActiveUpdated(std::function<void(bool)> onIsActiveUpdated) override;

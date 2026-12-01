@@ -29,7 +29,7 @@ constexpr bool kAudioCallPolicyIsIosBuild = false;
 // --- Who suppresses noise on the microphone signal --------------------------------------------
 
 struct CaptureProcessingChoice {
-    // cricket::AudioOptions::noise_suppression of the outgoing audio channel.
+    // webrtc::AudioOptions::noise_suppression of the outgoing audio channel.
     bool softwareNoiseSuppression = true;
     // True: set AudioOptions::highpass_filter = false. False: leave it unset (WebRTC's default).
     bool disableHighpassFilter = false;

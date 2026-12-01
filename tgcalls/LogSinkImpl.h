@@ -10,7 +10,7 @@ namespace tgcalls {
 
 struct FilePath;
 
-class LogSinkImpl final : public rtc::LogSink {
+class LogSinkImpl final : public webrtc::LogSink {
 public:
 	// A call log that runs for hours must not fill the disk or the heap. The END of a call is what a bug report
 	// needs, so a file log turns over at half of `maxBytes`: the full file is renamed to `<path>.1` and a new one
@@ -20,8 +20,8 @@ public:
 
 	LogSinkImpl(const FilePath &logPath, size_t maxBytes = kDefaultMaxBytes);
 
-	void OnLogMessage(const std::string &msg, rtc::LoggingSeverity severity, const char *tag) override;
-	void OnLogMessage(const std::string &message, rtc::LoggingSeverity severity) override;
+	void OnLogMessage(const std::string &msg, webrtc::LoggingSeverity severity, const char *tag) override;
+	void OnLogMessage(const std::string &message, webrtc::LoggingSeverity severity) override;
 	void OnLogMessage(const std::string &message) override;
 
 	std::string result() const {
@@ -40,7 +40,7 @@ private:
 
 };
 
-void configureDebugLogging(rtc::LoggingSeverity debugBuildSeverity);
+void configureDebugLogging(webrtc::LoggingSeverity debugBuildSeverity);
 
 } // namespace tgcalls
 

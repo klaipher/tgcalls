@@ -6,7 +6,7 @@
 namespace tgcalls {
 
 // Which codecs this Apple device offers to a v1 (legacy) peer as encoders.
-// Codec names are the SDP names (cricket::kH264CodecName and so on).
+// Codec names are the SDP names (webrtc::kH264CodecName and so on).
 struct DarwinEncodingFacts {
     bool isIos = false;
     bool isX86_64 = false;

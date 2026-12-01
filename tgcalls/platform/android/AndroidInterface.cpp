@@ -17,7 +17,6 @@
 #include "api/video_codecs/builtin_video_decoder_factory.h"
 #include "pc/video_track_source_proxy.h"
 #include "sdk/android/src/jni/android_network_monitor.h"
-#include "api/video_track_source_proxy_factory.h"
 #include "AndroidContext.h"
 #include "media/engine/simulcast_encoder_adapter.h"
 
@@ -56,7 +55,7 @@ public:
 
     CodecSupport QueryCodecSupport(
             const webrtc::SdpVideoFormat& format,
-            absl::optional<std::string> scalability_mode) const override {
+            std::optional<std::string> scalability_mode) const override {
         return main_factory->QueryCodecSupport(format, scalability_mode);
     }
 };
@@ -104,14 +103,21 @@ std::unique_ptr<webrtc::VideoDecoderFactory> AndroidInterface::makeVideoDecoderF
     return webrtc::JavaToNativeVideoDecoderFactory(env, factory_object.obj());
 }
 
-void AndroidInterface::adaptVideoSource(rtc::scoped_refptr<webrtc::VideoTrackSourceInterface> videoSource, int width, int height, int fps) {
+void AndroidInterface::adaptVideoSource(webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> videoSource, int width, int height, int fps) {
 
 }
 
-rtc::scoped_refptr<webrtc::VideoTrackSourceInterface> AndroidInterface::makeVideoSource(rtc::Thread *signalingThread, rtc::Thread *workerThread, bool screencapture) {
+// Every source handed out here is a VideoTrackSourceProxy around a Java source,
+// so a capturer finds its own Java source from the proxy it is given.
+static webrtc::JavaVideoTrackSourceInterface *getJavaVideoSource(const webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> &source) {
+    auto proxy = static_cast<webrtc::VideoTrackSourceProxy *>(source.get());
+    return static_cast<webrtc::JavaVideoTrackSourceInterface *>(proxy->internal());
+}
+
+webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> AndroidInterface::makeVideoSource(webrtc::Thread *signalingThread, webrtc::Thread *workerThread) {
     JNIEnv *env = webrtc::AttachCurrentThreadIfNeeded();
-    _source[screencapture ? 1 : 0] = webrtc::CreateJavaVideoSource(env, signalingThread, false, false);
-    return webrtc::CreateVideoTrackSourceProxy(signalingThread, workerThread, _source[screencapture ? 1 : 0].get());
+    webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source = webrtc::CreateJavaVideoSource(env, signalingThread, false, false);
+    return webrtc::VideoTrackSourceProxy::Create(signalingThread, workerThread, source);
 }
 
 bool AndroidInterface::supportsEncoding(const std::string &codecName) {
@@ -142,21 +148,21 @@ bool AndroidInterface::supportsEncoding(const std::string &codecName) {
             return true;
         }
     }
-    return codecName == cricket::kVp8CodecName;
+    return codecName == webrtc::kVp8CodecName;
 }
 
 std::unique_ptr<VideoCapturerInterface> AndroidInterface::makeVideoCapturer(
-    rtc::scoped_refptr<webrtc::VideoTrackSourceInterface> source,
+    webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> source,
     std::string deviceId,
     std::function<void(VideoState)> stateUpdated,
     std::function<void(PlatformCaptureInfo)> captureInfoUpdated,
     std::shared_ptr<PlatformContext> platformContext,
     std::pair<int, int> &outResolution
 ) {
-    return std::make_unique<VideoCapturerInterfaceImpl>(_source[deviceId == "screen" ? 1 : 0], deviceId, stateUpdated, platformContext);
+    return std::make_unique<VideoCapturerInterfaceImpl>(webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface>(getJavaVideoSource(source)), deviceId, stateUpdated, platformContext);
 }
 
-std::unique_ptr<rtc::NetworkMonitorFactory> AndroidInterface::createNetworkMonitorFactory() {
+std::unique_ptr<webrtc::NetworkMonitorFactory> AndroidInterface::createNetworkMonitorFactory() {
     return std::make_unique<webrtc::jni::AndroidNetworkMonitorFactory>();
 }
 

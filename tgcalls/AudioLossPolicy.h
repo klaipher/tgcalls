@@ -22,6 +22,10 @@ constexpr int kOutgoingOpusPacketMs = 20;
 // At 15% loss: 14.0.0 PESQ 2.34 -> 2.97, 8.0.0 at 20 ms 2.86 -> 3.33; at 60 ms packets it adds little (deep PLC
 // covers gaps up to 80 ms). Host CPU: within noise at 0% loss, ~+2% at 15%.
 #define TGCALLS_OPUS_NEURAL_PLC_TRIAL "WebRTC-Audio-OpusGeneratePlc/Enabled,complexity:5/"
+// The same trial as a key and value, for an engine that answers its own FieldTrialsView (InstanceV2ReferenceImpl
+// since WebRTC M159, whose calls no longer read the process-wide string).
+constexpr const char *kOpusGeneratePlcTrialKey = "WebRTC-Audio-OpusGeneratePlc";
+constexpr const char *kOpusGeneratePlcTrialValue = "Enabled,complexity:5";
 
 // The custom parameter that turns the neural concealment off ("audio_neural_plc": false; read with
 // getCustomParameterBoolDefaultTrue, so absent means on). Telegram's server never sends it; it exists for the

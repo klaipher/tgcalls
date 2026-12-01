@@ -19,6 +19,12 @@ int main() {
     // The trial is appended to a field-trial string: "Name/Value/" with the WebRTC fork's complexity parameter
     // at libopus's deep-PLC threshold (5).
     EXPECT(std::strcmp(TGCALLS_OPUS_NEURAL_PLC_TRIAL, "WebRTC-Audio-OpusGeneratePlc/Enabled,complexity:5/") == 0);
+    // The key/value pair InstanceV2ReferenceImpl answers from its own field trials is the same trial.
+    {
+        char joined[128];
+        std::snprintf(joined, sizeof(joined), "%s/%s/", audioloss::kOpusGeneratePlcTrialKey, audioloss::kOpusGeneratePlcTrialValue);
+        EXPECT(std::strcmp(joined, TGCALLS_OPUS_NEURAL_PLC_TRIAL) == 0);
+    }
     EXPECT(std::strcmp(audioloss::kNeuralPlcParameter, "audio_neural_plc") == 0);
     if (failures == 0) {
         std::printf("AudioLossPolicyTest: all passed\n");
