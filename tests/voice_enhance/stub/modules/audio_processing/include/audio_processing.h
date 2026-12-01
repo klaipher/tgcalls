@@ -37,9 +37,4 @@ public:
     }
 };
 
-class AudioProcessingBuilder {
-public:
-    std::unique_ptr<AudioProcessing> Create() { return std::make_unique<AudioProcessing>(); }
-};
-
 }  // namespace webrtc

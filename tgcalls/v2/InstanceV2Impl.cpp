@@ -139,7 +139,7 @@ json11::Json::object voiceSenderStatsJson(webrtc::VoiceSenderInfo const &info) {
     stats["packetsSent"] = (double)info.packets_sent;
     stats["bytesSent"] = (double)info.payload_bytes_sent;
     if (info.target_bitrate) {
-        stats["targetBitrate"] = *info.target_bitrate;
+        stats["targetBitrate"] = (double)info.target_bitrate->bps();
     }
     stats["codec"] = info.codec_name;
     return stats;

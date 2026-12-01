@@ -8,6 +8,8 @@
 #include <vector>
 
 
+#include "api/audio/builtin_audio_processing_builder.h"
+#include "api/environment/environment_factory.h"
 #include "modules/audio_processing/include/audio_processing.h"
 
 extern "C" {
@@ -303,10 +305,10 @@ private:
 // WebRTC APM used as a capture-only block: either noise suppression or AGC2 with the limiter.
 class ApmStage {
 public:
-    using ApmPtr = decltype(webrtc::AudioProcessingBuilder().Create());
+    using ApmPtr = decltype(webrtc::BuiltinAudioProcessingBuilder().Build(webrtc::CreateEnvironment()));
 
     bool init(const webrtc::AudioProcessing::Config &config) {
-        apm_ = webrtc::AudioProcessingBuilder().Create();
+        apm_ = webrtc::BuiltinAudioProcessingBuilder().Build(webrtc::CreateEnvironment());
         if (!apm_) return false;
         apm_->ApplyConfig(config);
         return true;
