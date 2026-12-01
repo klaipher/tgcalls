@@ -2,7 +2,7 @@
 #define TGCALLS_CAMERA_FRAME_ROTATION_H
 
 // The rotation VideoCameraCapturer tags its frames with, kept free of UIKit so a host test can pin it
-// (Tests/CameraFrameRotationTest.cpp). The enums carry the raw values of UIDeviceOrientation and
+// (tests/camera_frame_rotation/CameraFrameRotationTest.cpp). The enums carry the raw values of UIDeviceOrientation and
 // UIInterfaceOrientation; VideoCameraCapturer.mm static_asserts that they match.
 
 namespace tgcalls {

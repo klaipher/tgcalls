@@ -18,7 +18,7 @@ let package = Package(
             name: "TgVoipWebrtc",
             dependencies: [],
             path: ".",
-            exclude: ["Tests",
+            exclude: [
                       "CLAUDE.md",
                       "Dockerfile",
                       "docs",

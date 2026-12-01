@@ -25,8 +25,7 @@ cc_test(
 TGCALLS_CLI_COPTS = [
     "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
     "-Ithird-party/webrtc/webrtc",
-    "-Ithird-party/webrtc/dependencies",
-    "-Ithird-party/webrtc/absl",
+    "-Iexternal/abseil-cpp+",  # official abseil module (telegram-ios MODULE.bazel); tgcalls uses #include <absl/...>
     "-Ithird-party/libyuv",
     "-DRTC_ENABLE_VP9",
     "-DNDEBUG",
@@ -143,8 +142,7 @@ cc_binary(
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
-        "-Ithird-party/webrtc/dependencies",
-        "-Ithird-party/webrtc/absl",
+        "-Iexternal/abseil-cpp+",  # official abseil module (telegram-ios MODULE.bazel); tgcalls uses #include <absl/...>
         "-Ithird-party/libyuv",
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
