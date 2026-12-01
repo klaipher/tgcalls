@@ -64,6 +64,7 @@
 #include "v2/ReflectorRelayPortFactory.h"
 #include "v2/MtProtoDtlsTransport.h"
 #include "v2/CustomParameters.h"
+#include "AudioLossPolicy.h"
 #include "v2/CompatSignalingFraming.h"
 #ifdef WEBRTC_IOS
 #include "platform/darwin/iOS/tgcalls_audio_device_module_ios.h"
@@ -370,10 +371,11 @@ public:
 
         _signalingProtocolVersion = compatSignalingFraming(descriptor.version, getCustomParameterBool(_customParameters, "network_kcp_experiment"));
 
-        webrtc::field_trial::InitFieldTrialsFromString(
-            "WebRTC-DataChannel-Dcsctp/Enabled/"
-            "WebRTC-Audio-iOS-Holding/Enabled/"
-        );
+        // Set before any channel exists: the Opus decoders read WebRTC-Audio-OpusGeneratePlc when created
+        // (AudioLossPolicy.h).
+        webrtc::field_trial::InitFieldTrialsFromString(getCustomParameterBoolDefaultTrue(_customParameters, audioloss::kNeuralPlcParameter)
+            ? "WebRTC-DataChannel-Dcsctp/Enabled/" "WebRTC-Audio-iOS-Holding/Enabled/" TGCALLS_OPUS_NEURAL_PLC_TRIAL
+            : "WebRTC-DataChannel-Dcsctp/Enabled/" "WebRTC-Audio-iOS-Holding/Enabled/");
     }
 
     ~InstanceV2CompatImplInternal() {

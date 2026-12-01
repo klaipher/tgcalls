@@ -10,6 +10,7 @@
 #   ... --burst 3 --delay 60 --jitter 20  # burst loss, added one-way delay and jitter
 #   ... --video                         # both sides send video too (video columns filled)
 #   ... --no-score                      # skip the PESQ step
+#   ... --custom-params '{"k":1}'       # the same custom parameters JSON on both sides
 #
 # Defaults: versions 8.0.0 13.0.0 14.0.0; loss 0 / 5 / 15 / 30 % (--ingress-loss: each sender's
 # uplink, so that is the loss of each direction); bandwidth unlimited / 300 kbit/s
@@ -44,6 +45,7 @@ BURST=""
 DELAY=""
 JITTER=""
 VIDEO=0
+CUSTOM_PARAMS=""
 SCORE=1
 PYTHON="${TGCALLS_BENCH_PYTHON:-python3}"
 
@@ -67,6 +69,7 @@ while [[ $# -gt 0 ]]; do
         --jitter) JITTER="$2"; shift 2 ;;
         --video) VIDEO=1; shift ;;
         --no-score) SCORE=0; shift ;;
+        --custom-params) CUSTOM_PARAMS="$2"; shift 2 ;;
         --python) PYTHON="$2"; shift 2 ;;
         -h|--help) usage ;;
         *) echo "unknown option: $1" >&2; usage ;;
@@ -122,6 +125,7 @@ run_one() {
     if [ -n "$DELAY" ]; then args+=(--media-delay "$DELAY"); fi
     if [ -n "$JITTER" ]; then args+=(--media-jitter "$JITTER"); fi
     if [ "$VIDEO" = 1 ]; then args+=(--video); fi
+    if [ -n "$CUSTOM_PARAMS" ]; then args+=(--custom-params "$CUSTOM_PARAMS" --custom-params2 "$CUSTOM_PARAMS"); fi
     if [ ${#AUDIO_ARGS[@]} -gt 0 ]; then args+=("${AUDIO_ARGS[@]}"); fi
     local code=0
     "$BINARY" "${args[@]}" > "$dir/run.log" 2>&1 || code=$?

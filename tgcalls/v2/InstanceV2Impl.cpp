@@ -74,8 +74,29 @@
 #include "SignalingSctpConnection.h"
 #include "utils/gzip.h"
 #include "v2/CustomParameters.h"
+#include "AudioLossPolicy.h"
+
+#if TGCALLS_ALLOW_TEST_KNOBS
+#include <atomic>
+#endif
 
 namespace tgcalls {
+
+#if TGCALLS_ALLOW_TEST_KNOBS
+// CLI-only knob (compiled out of the app, see BUILD): "test_opus_packet_ms" sets the outgoing Opus packet length,
+// so the testbench can compare it with upstream's 60 ms. Process-wide: both CLI sides pass the same value.
+static std::atomic<int> testOpusPacketMs{0};
+#endif
+
+static int outgoingOpusPacketMs() {
+#if TGCALLS_ALLOW_TEST_KNOBS
+    const int knob = testOpusPacketMs.load();
+    if (knob == 10 || knob == 20 || knob == 40 || knob == 60) {
+        return knob;
+    }
+#endif
+    return audioloss::kOutgoingOpusPacketMs;
+}
 namespace {
 
 // Testbench only (Instance::collectMediaStatsForTesting): the channel stats in WebRTC's RTCStats
@@ -274,7 +295,8 @@ public:
                 cricket::AudioCodec codec = cricket::CreateAudioCodec(payloadType.id, payloadType.name, payloadType.clockrate, payloadType.channels);
 
                 codec.SetParam(cricket::kCodecParamUseInbandFec, 1);
-                codec.SetParam(cricket::kCodecParamPTime, 60);
+                // Upstream sends 60 ms; AudioLossPolicy.h has why 20 and what it costs.
+                codec.SetParam(cricket::kCodecParamPTime, outgoingOpusPacketMs());
 
                 for (const auto &feedbackType : payloadType.feedbackTypes) {
                     codec.AddFeedbackParam(cricket::FeedbackParam(feedbackType.type, feedbackType.subtype));
@@ -1094,13 +1116,6 @@ public:
     _initialInputDeviceId(std::move(descriptor.initialInputDeviceId)),
     _initialOutputDeviceId(std::move(descriptor.initialOutputDeviceId)),
     _videoCapture(descriptor.videoCapture) {
-        webrtc::field_trial::InitFieldTrialsFromString(
-            "WebRTC-DataChannel-Dcsctp/Enabled/"
-            "WebRTC-Audio-MinimizeResamplingOnMobile/Enabled/"
-            "WebRTC-Audio-iOS-Holding/Enabled/"
-            "WebRTC-IceFieldTrials/skip_relay_to_non_relay_connections:true/"
-        );
-        
         if (!descriptor.config.customParameters.empty()) {
             std::string parsingError;
             auto customParametersJson = json11::Json::parse(descriptor.config.customParameters, parsingError);
@@ -1108,6 +1123,20 @@ public:
                 _customParameters = customParametersJson.object_items();
             }
         }
+
+#define TGCALLS_V2_FIELD_TRIALS \
+            "WebRTC-DataChannel-Dcsctp/Enabled/" \
+            "WebRTC-Audio-MinimizeResamplingOnMobile/Enabled/" \
+            "WebRTC-Audio-iOS-Holding/Enabled/" \
+            "WebRTC-IceFieldTrials/skip_relay_to_non_relay_connections:true/"
+        // Set before any channel exists: the Opus decoders read WebRTC-Audio-OpusGeneratePlc when created.
+        webrtc::field_trial::InitFieldTrialsFromString(getCustomParameterBoolDefaultTrue(_customParameters, audioloss::kNeuralPlcParameter)
+            ? TGCALLS_V2_FIELD_TRIALS TGCALLS_OPUS_NEURAL_PLC_TRIAL
+            : TGCALLS_V2_FIELD_TRIALS);
+#undef TGCALLS_V2_FIELD_TRIALS
+#if TGCALLS_ALLOW_TEST_KNOBS
+        testOpusPacketMs = getCustomParameterInt(_customParameters, "test_opus_packet_ms");
+#endif
         
         _signalingProtocolVersion = signalingProtocolVersion(descriptor.version);
         if (getCustomParameterBool(_customParameters, "network_kcp_experiment")) {
