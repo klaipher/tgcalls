@@ -6,6 +6,7 @@
 // - A copy (an Environment may copy its field trials) answers the same.
 
 #include "group/GroupReferenceFieldTrials.h"
+#include "group/GroupOpusDred.h"
 
 #include "api/environment/deprecated_global_field_trials.h"
 
@@ -61,6 +62,15 @@ void TestAnInAppScreenCaptureAnswersItsProbingKey() {
 // Opus's concealment on, sending pins the audio allocation at 40 kbit/s; neither answers anything otherwise.
 void TestOpusDredKeys() {
     tgcalls::GroupReferenceFieldTrials both(false, true, true);
+    if (!tgcalls::groupOpusDredAvailable()) {
+        // Built without TGCALLS_ENABLE_OPUS_DRED (libopus without DRED): asking for DRED answers nothing.
+        CHECK_TRUE(both.Lookup("WebRTC-Audio-OpusDred").empty());
+        CHECK_TRUE(both.Lookup("WebRTC-Audio-OpusGeneratePlc").empty());
+        CHECK_TRUE(both.Lookup("WebRTC-Audio-Allocation").empty());
+        CHECK_TRUE(both.CreateCopy()->Lookup("WebRTC-Audio-Allocation").empty());
+        CHECK_TRUE(both.Lookup("WebRTC-MixedCodecSimulcast") == "Enabled");
+        return;
+    }
     CHECK_TRUE(both.Lookup("WebRTC-Audio-OpusDred") == "Enabled");
     CHECK_TRUE(both.Lookup("WebRTC-Audio-OpusGeneratePlc") == "Enabled");
     CHECK_TRUE(both.Lookup("WebRTC-Audio-Allocation") == "min:40kbps,max:40kbps");
