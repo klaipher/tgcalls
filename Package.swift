@@ -31,7 +31,8 @@ let package = Package(
                       "tgcalls/v2_4_0_0",
                       "tgcalls/group/GroupInstanceReferenceImpl.cpp",
                       "tgcalls/v2/InstanceV2CompatImpl.cpp",
-                      "tgcalls/v2/MtProtoDtlsTransport.cpp",
+                      // MtProtoDtlsTransport.cpp is built: NativeNetworkingImpl (13.0.0's network_use_mtproto) creates it, and the
+                      // Mac now builds the same klaipher/webrtc M159 fork as iOS, which has the TGCALLS seams it needs.
                       "LICENSE",
                       "tgcalls/v2/MtProtoDtlsTransportTest.cpp",
                       "tgcalls/v2/SignalingSctpOptionsTest.cpp",
