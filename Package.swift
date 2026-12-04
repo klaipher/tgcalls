@@ -26,6 +26,9 @@ let package = Package(
                       "voice_enhance",
                       "tools",
                       "tgcalls/v2wasm",
+                      // 4.0.0 signaling serializers: no callers, and pre-M159 code (int RtpExtension ids).
+                      // Telegram's macos/development-m159 excludes it too; iOS and Android do not compile it.
+                      "tgcalls/v2_4_0_0",
                       "tgcalls/group/GroupInstanceReferenceImpl.cpp",
                       "tgcalls/v2/InstanceV2CompatImpl.cpp",
                       "tgcalls/v2/MtProtoDtlsTransport.cpp",
@@ -95,6 +98,9 @@ let package = Package(
                 .headerSearchPath("SharedHeaders/openssl/include"),
                 .headerSearchPath("SharedHeaders/libopus/include"),
                 .headerSearchPath("SharedHeaders/rnoise"),
+                // macos/Sources/BroadcastMedia (livestream parts): libavcodec/libavformat/libavutil headers,
+                // synced here from core-xprojects/ffmpeg by the app's scripts/configure_frameworks.sh.
+                .headerSearchPath("SharedHeaders/ffmpeg/include"),
 
                 
                 .define("WEBRTC_POSIX", to: "1", nil),

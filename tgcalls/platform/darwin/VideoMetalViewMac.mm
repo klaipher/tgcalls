@@ -36,7 +36,7 @@ static RTCVideoFrame *customToObjCVideoFrame(const webrtc::VideoFrame &frame, RT
     [[RTCVideoFrame alloc] initWithBuffer:webrtc::ToObjCVideoFrameBuffer(frame.video_frame_buffer())
                                  rotation:rotation
                               timeStampNs:frame.timestamp_us() * webrtc::kNumNanosecsPerMicrosec];
-    videoFrame.timeStamp = frame.timestamp();
+    videoFrame.timeStamp = frame.rtp_timestamp();
     if (frame.video_frame_buffer()->type() != webrtc::VideoFrameBuffer::Type::kNative && frame.color_space().has_value()) {
         const webrtc::ColorSpace &colorSpace = frame.color_space().value();
         if (colorSpace.range() == webrtc::ColorSpace::RangeID::kLimited || colorSpace.range() == webrtc::ColorSpace::RangeID::kFull) {
