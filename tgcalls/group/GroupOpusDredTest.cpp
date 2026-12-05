@@ -1,7 +1,10 @@
 // Host test for GroupOpusDred: the group engines' Opus DRED encoder factory and field trials
 // (docs/superpowers/specs/2026-11-26-opus-dred-group-calls-design.md). Built twice: group_opus_dred_test with
 // GroupOpusDred.cpp as Bazel builds it (TGCALLS_ENABLE_OPUS_DRED), group_opus_dred_unavailable_test without the define,
-// as a build whose WebRTC has no DRED (Telegram-Mac's Package.swift, tdesktop) compiles it: DRED then stays off.
+// as a build whose WebRTC has no DRED (tdesktop) compiles it: DRED then stays off.
+// NANOGRAM PATCH: both link Nanogram's libopus, which has DRED with its weights compiled in (nanogram-deps
+// shared/opus/opus-options.sh): with TGCALLS_ENABLE_OPUS_DRED no blob is needed and one passed is ignored. Each test
+// keeps the blob rules on its not-built-in branch (Telegram's USE_WEIGHTS_FILE libopus).
 //
 //   ./build-input/bazel-9.2.0-darwin-arm64 test //submodules/TgVoipWebrtc:group_opus_dred_test \
 //     //submodules/TgVoipWebrtc:group_opus_dred_unavailable_test --test_output=errors
@@ -22,6 +25,7 @@
 #include "audio/audio_send_stream.h"
 #include "system_wrappers/include/clock.h"
 #include "group/GroupOpusDred.h"
+#include "modules/audio_coding/codecs/opus/opus_interface.h"
 #include "third-party/webrtc/tests/OpusDredTestSignal.h"
 
 namespace {
@@ -88,6 +92,15 @@ void TestDredSenderPutsDredInEveryPacketWithoutFec() {
     }
 }
 
+// NANOGRAM PATCH: the libopus both builds link has the weights built in (a USE_WEIGHTS_FILE libopus, or one without
+// DRED, would silently leave every Nanogram call without DRED); tgcalls counts them only where it has DRED.
+void TestWeightsBuiltInThisBuild() {
+    const bool builtIn = WebRtcOpus_DnnWeightsBuiltIn() == 1;
+    std::printf("libopus has the DRED weights built in: %s\n", builtIn ? "yes" : "no");
+    CHECK_TRUE(builtIn);
+    CHECK_TRUE(tgcalls::groupOpusDnnWeightsBuiltIn() == (tgcalls::groupOpusDredAvailable() && builtIn));
+}
+
 // What the engines take from the descriptor (GroupInstanceDescriptor::dredFixedPacketLossPercent, dredReceiveEnabled,
 // opusDnnWeights).
 void TestDescriptorValuesInThisBuild() {
@@ -95,6 +108,8 @@ void TestDescriptorValuesInThisBuild() {
     std::printf("Opus DRED in this build: %s\n", available ? "yes" : "no");
     CHECK_TRUE(opus_dred_test::DnnWeights() != nullptr);
     CHECK_TRUE(tgcalls::groupOpusDnnWeightsUsable(opus_dred_test::DnnWeights()) == available);
+    // NANOGRAM PATCH: no blob is needed where the weights are built in.
+    CHECK_TRUE(tgcalls::groupOpusDnnWeightsUsable(nullptr) == (available && tgcalls::groupOpusDnnWeightsBuiltIn()));
     CHECK_TRUE(tgcalls::groupDredFixedPacketLossPercent(25, true) == (available ? 25 : 0));
     CHECK_TRUE(tgcalls::groupDredFixedPacketLossPercent(150, true) == (available ? 100 : 0));
     CHECK_TRUE(tgcalls::groupDredFixedPacketLossPercent(-3, true) == 0);
@@ -128,9 +143,36 @@ bool SamePackets(const std::vector<webrtc::Buffer>& a, const std::vector<webrtc:
     return true;
 }
 
-// The weights are the app's to give (libopus is built without them): with none, or a malformed blob, a sender asked
-// for DRED sends exactly what today's sender sends.
-void TestWithoutUsableWeightsTheSenderIsTodays() {
+// Share of the packets after the first 500 ms (60 ms each) that carry DRED.
+double ShareWithDredAfterHalfASecond(const std::vector<webrtc::Buffer>& packets) {
+    size_t with = 0, counted = 0;
+    for (size_t i = 0; i < packets.size(); i++) {
+        if (i * 60 < 500) {
+            continue;
+        }
+        counted++;
+        with += opus_dred_test::DredReach(packets[i]) > 0 ? 1 : 0;
+    }
+    return counted == 0 ? 0.0 : static_cast<double>(with) / counted;
+}
+
+// Without a usable blob. Telegram's libopus is built without the weights (USE_WEIGHTS_FILE), so they are the app's to
+// give: with none, or a malformed blob, a sender asked for DRED sends exactly what today's sender sends.
+// NANOGRAM PATCH: with the weights built into libopus no blob is needed: a sender asked for DRED sends it whatever
+// blob it has (none, half of one, garbage, empty), and the same packets as with Telegram's blob (it is ignored).
+void TestWithoutAUsableBlob() {
+    if (tgcalls::groupOpusDnnWeightsBuiltIn()) {
+        const auto withTheBlob = EncodeThroughFactory(25, false);
+        const double share = ShareWithDredAfterHalfASecond(withTheBlob);
+        std::printf("dred sender, weights built in: DRED in %.0f%% of the packets after 500 ms\n", share * 100);
+        CHECK_TRUE(share >= 0.9);
+        for (const auto& weights : UnusableWeights()) {
+            CHECK_TRUE(tgcalls::groupOpusDnnWeightsUsable(weights));
+            CHECK_TRUE(SamePackets(EncodeThroughFactory(25, false, weights), withTheBlob));
+        }
+        CHECK_TRUE(!SamePackets(EncodeThroughFactory(0, false, nullptr), withTheBlob));
+        return;
+    }
     const auto today = EncodeThroughFactory(0, false, nullptr);
     for (const auto& weights : UnusableWeights()) {
         CHECK_TRUE(!tgcalls::groupOpusDnnWeightsUsable(weights));
@@ -140,14 +182,22 @@ void TestWithoutUsableWeightsTheSenderIsTodays() {
 
 // The group engines' decoders get the weights from CreateGroupAudioDecoderFactory: with them (and the receive trial)
 // a gap is rebuilt from DRED; without, it is not.
+// NANOGRAM PATCH: with the weights built into libopus every Opus decoder that has the receive trial rebuilds, blob or
+// not, in both builds of this test: the trial is set on the test's Environment here, while in a call only tgcalls'
+// own trials set it (groupOpusDredFieldTrial, groupCustomEngineFieldTrials, CreateP2PFieldTrials), which a build
+// without TGCALLS_ENABLE_OPUS_DRED never does. The DRED packets come from WebRTC directly, so the unavailable build has
+// them too.
 void TestDecoderFactoryGivesTheWeights() {
     const webrtc::Environment env =
         webrtc::CreateEnvironment(std::make_unique<webrtc::FieldTrials>("WebRTC-Audio-OpusDred/Enabled/"));
-    const auto packets = EncodeThroughFactory(25, false);
+    const auto packets = opus_dred_test::EncodeWithDred(env, opus_dred_test::ShippedGroupDredConfig(),
+                                                        opus_dred_test::MakeVoicedTestSignal(48000, 3000));
     CHECK_TRUE(packets.size() > 40);
     if (packets.size() <= 40) {
         return;
     }
+    const bool packetHasDred = opus_dred_test::DredReach(packets[40]) > 0;
+    CHECK_TRUE(packetHasDred || WebRtcOpus_DnnWeightsBuiltIn() != 1);
     for (const bool withWeights : {true, false}) {
         auto factory = tgcalls::CreateGroupAudioDecoderFactory(withWeights ? opus_dred_test::DnnWeights() : nullptr,
                                                                true);
@@ -169,7 +219,8 @@ void TestDecoderFactoryGivesTheWeights() {
             rebuilt += result.priority == 2 ? 1 : 0;
         }
         std::printf("decoder factory %s weights: %zu rebuilt frames\n", withWeights ? "with" : "without", rebuilt);
-        CHECK_TRUE((rebuilt > 0) == (withWeights && tgcalls::groupOpusDredAvailable()));
+        const bool builtIn = WebRtcOpus_DnnWeightsBuiltIn() == 1;
+        CHECK_TRUE((rebuilt > 0) == (packetHasDred && (builtIn || (withWeights && tgcalls::groupOpusDredAvailable()))));
     }
 }
 
@@ -178,6 +229,15 @@ void TestDescription() {
     if (!tgcalls::groupOpusDredAvailable()) {
         CHECK_TRUE(tgcalls::groupOpusDredDescription(0, false, opus_dred_test::DnnWeights()) ==
                    "send off, receive off (not in this build)");
+        return;
+    }
+    // NANOGRAM PATCH: built-in weights; any blob is ignored.
+    if (tgcalls::groupOpusDnnWeightsBuiltIn()) {
+        CHECK_TRUE(tgcalls::groupOpusDredDescription(25, true, opus_dred_test::DnnWeights()) ==
+                   "send 25%, receive on, weights built in");
+        CHECK_TRUE(tgcalls::groupOpusDredDescription(25, true, nullptr) == "send 25%, receive on, weights built in");
+        CHECK_TRUE(tgcalls::groupOpusDredDescription(0, false, std::make_shared<std::vector<uint8_t>>(100, 0xA5)) ==
+                   "send off, receive off, weights built in");
         return;
     }
     CHECK_TRUE(tgcalls::groupOpusDredDescription(25, true, opus_dred_test::DnnWeights()) ==
@@ -335,8 +395,10 @@ void TestP2PEnabledRule() {
     const bool available = tgcalls::groupOpusDredAvailable();
     CHECK_TRUE(tgcalls::p2pOpusDredEnabled(true, usable) == available);
     CHECK_TRUE(!tgcalls::p2pOpusDredEnabled(false, usable));
+    // NANOGRAM PATCH: with built-in weights only audio_dred decides; without, a usable blob is needed too.
+    const bool builtIn = tgcalls::groupOpusDnnWeightsBuiltIn();
     for (const auto& weights : UnusableWeights()) {
-        CHECK_TRUE(!tgcalls::p2pOpusDredEnabled(true, weights));
+        CHECK_TRUE(tgcalls::p2pOpusDredEnabled(true, weights) == builtIn);
         CHECK_TRUE(!tgcalls::p2pOpusDredEnabled(false, weights));
     }
 }
@@ -360,6 +422,8 @@ void TestP2PEncoderIsAdaptive() {
 }
 
 // DRED off, or no usable weights: the encoder is today's, at any loss.
+// NANOGRAM PATCH: with built-in weights a missing or unusable blob is no reason for DRED to be off: asked for, the
+// encoder is the one Telegram's blob gives (the blob is ignored); only audio_dred false gives today's.
 void TestP2PWithoutDredIsTodays() {
     const std::vector<std::pair<float, int>> schedule = {{0.0f, 2}, {0.2f, 10}};
     const auto today = EncodeP2P(false, nullptr, schedule);
@@ -375,8 +439,16 @@ void TestP2PWithoutDredIsTodays() {
     };
     const auto todayPackets = flatten(today);
     CHECK_TRUE(SamePackets(flatten(EncodeP2P(false, opus_dred_test::DnnWeights(), schedule)), todayPackets));
-    for (const auto& weights : UnusableWeights()) {
-        CHECK_TRUE(SamePackets(flatten(EncodeP2P(true, weights, schedule)), todayPackets));
+    if (tgcalls::groupOpusDnnWeightsBuiltIn()) {
+        const auto withTheBlob = flatten(EncodeP2P(true, opus_dred_test::DnnWeights(), schedule));
+        CHECK_TRUE(!SamePackets(withTheBlob, todayPackets));
+        for (const auto& weights : UnusableWeights()) {
+            CHECK_TRUE(SamePackets(flatten(EncodeP2P(true, weights, schedule)), withTheBlob));
+        }
+    } else {
+        for (const auto& weights : UnusableWeights()) {
+            CHECK_TRUE(SamePackets(flatten(EncodeP2P(true, weights, schedule)), todayPackets));
+        }
     }
     auto factory = tgcalls::CreateP2PAudioEncoderFactory(true, opus_dred_test::DnnWeights());
     bool onlyOpus = true;
@@ -446,8 +518,15 @@ void TestP2PDescription() {
         CHECK_TRUE(tgcalls::p2pOpusDredDescription(true, weights) == "off (not in this build)");
         return;
     }
-    CHECK_TRUE(tgcalls::p2pOpusDredDescription(true, weights) == "on, weights 1998208 bytes");
     CHECK_TRUE(tgcalls::p2pOpusDredDescription(false, weights) == "off (audio_dred false)");
+    // NANOGRAM PATCH: built-in weights; any blob is ignored.
+    if (tgcalls::groupOpusDnnWeightsBuiltIn()) {
+        CHECK_TRUE(tgcalls::p2pOpusDredDescription(true, weights) == "on, weights built in");
+        CHECK_TRUE(tgcalls::p2pOpusDredDescription(true, nullptr) == "on, weights built in");
+        CHECK_TRUE(tgcalls::p2pOpusDredDescription(false, nullptr) == "off (audio_dred false)");
+        return;
+    }
+    CHECK_TRUE(tgcalls::p2pOpusDredDescription(true, weights) == "on, weights 1998208 bytes");
     CHECK_TRUE(tgcalls::p2pOpusDredDescription(true, nullptr) == "off, no weights");
     CHECK_TRUE(tgcalls::p2pOpusDredDescription(true, std::make_shared<std::vector<uint8_t>>(100, 0xA5)) ==
                "off, weights 100 bytes, not usable");
@@ -456,9 +535,10 @@ void TestP2PDescription() {
 }  // namespace
 
 int main() {
+    TestWeightsBuiltInThisBuild();
     TestDescriptorValuesInThisBuild();
     TestDredSenderPutsDredInEveryPacketWithoutFec();
-    TestWithoutUsableWeightsTheSenderIsTodays();
+    TestWithoutAUsableBlob();
     TestDecoderFactoryGivesTheWeights();
     TestDescription();
     TestWithoutDredTheFactoryIsTodays();

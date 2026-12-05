@@ -121,3 +121,20 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Why: Telegram for macOS 13.3.0 decodes remote call media out of process by default; without these hooks the helper shipped but nothing used it.
 - Upstream: yes, 6301cf7 (macos/release-283573), and the same on `macos/development-m159` (a4fbe38, 9f164b4), adapted: no `MediaManager.cpp` (legacy engine gone), our DRED-capable group decoder factory is the one wrapped, two-argument `wrapFactory`.
 - Sync: guards are `#if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")` / `("CallsRemoteVideo.hpp")`; iOS defines `WEBRTC_MAC` but never has the headers, Android never defines it. When the Mac client takes upstream's three-argument `wrapFactory` (DRED weights), pass `_opusDnnWeights` as upstream does.
+
+### Opus DRED with built-in weights (2026-12-05)
+- What: `groupOpusDnnWeightsBuiltIn()`, DRED decided by `groupOpusDnnWeightsUsable` (available && (built in || well-formed
+  blob)), only a well-formed blob passed on (`WellFormedOrNull`).
+- Why: all three apps build libopus with DRED and the weights compiled in (nanogram-deps `opus/opus-options.sh`): no
+  download (`messages.getVoipModels`), no join wait.
+- Where: `tgcalls/group/GroupOpusDred.{h,cpp}`, `GroupOpusDredTest.cpp`; comments in `Instance.h`, `GroupInstanceImpl.h`.
+- Upstream: no (needs a blob). Sync: keep; every engine's DRED decision goes through `groupOpusDnnWeightsUsable`.
+
+### macOS: Opus DRED (2026-12-05)
+- What: `TGCALLS_ENABLE_OPUS_DRED` in the Mac-only `Package.swift`, header shims `macos/shims/third_party/opus/src/include/*`,
+  bridge initializers carrying the DRED parameters (group: upstream 55fad0c0's without `useReferenceImpl`; 1:1:
+  `customParameters:opusDnnWeights:`).
+- Why: Telegram for macOS 13.4.0 turns DRED on; the Mac ports its group rules and the server's `audio_dred` for 1:1.
+- Upstream: Telegram copies the opus headers to `SharedHeaders/libopus/webrtc`; we forward them. Sync: drop the shims if
+  the Mac build ships the headers at that path.
+

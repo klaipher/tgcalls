@@ -47,8 +47,18 @@ constexpr char kCustomEngineTrialsReceiveSend[] =
     "WebRTC-Audio-Allocation/min:40kbps,max:40kbps/" TGCALLS_GROUP_CUSTOM_ENGINE_TRIALS_TAIL
     TGCALLS_GROUP_DRED_RECEIVE_TRIALS;
 
-GroupOpusDnnWeights UsableOrNull(GroupOpusDnnWeights weights) {
-    return groupOpusDnnWeightsUsable(weights) ? std::move(weights) : nullptr;
+// NANOGRAM PATCH: Opus DRED with built-in weights. The blob handed to WebRTC: a well-formed one where this build has
+// DRED, else none. Where the weights are not built in this is exactly the usable blob (usable = well formed); where
+// they are, WebRTC ignores any blob, and a malformed one is not passed on at all.
+GroupOpusDnnWeights WellFormedOrNull(GroupOpusDnnWeights weights) {
+#ifdef TGCALLS_ENABLE_OPUS_DRED
+    if (weights && WebRtcOpus_DnnWeightsAreWellFormed(weights->data(), weights->size()) == 1) {
+        return weights;
+    }
+#else
+    (void)weights;
+#endif
+    return nullptr;
 }
 
 // Group calls: a fixed loss figure (> 0), no FEC, a fixed bitrate. 1:1 calls: adaptive, DRED's duration and the
@@ -60,11 +70,13 @@ struct DredEncoderMode {
 
 class GroupAudioEncoderFactory : public webrtc::AudioEncoderFactory {
 public:
+    // NANOGRAM PATCH: DRED is decided by usability (built-in weights or a well-formed blob), not by a blob being set.
     GroupAudioEncoderFactory(DredEncoderMode mode, GroupOpusDnnWeights weights, bool includeL16) :
-    _weights(UsableOrNull(std::move(weights))),
+    _dredUsable(groupOpusDnnWeightsUsable(weights)),
+    _weights(_dredUsable ? WellFormedOrNull(std::move(weights)) : nullptr),
     _dredFixedPacketLossPercent(mode.adaptive ? 0 : groupDredFixedPacketLossPercent(mode.fixedPacketLossPercent,
-                                                                                    _weights != nullptr)),
-    _dredAdaptive(mode.adaptive && groupOpusDredAvailable() && _weights != nullptr),
+                                                                                    _dredUsable)),
+    _dredAdaptive(mode.adaptive && groupOpusDredAvailable() && _dredUsable),
     _inner(includeL16 ? webrtc::CreateAudioEncoderFactory<webrtc::AudioEncoderOpus, webrtc::AudioEncoderL16>()
                       : webrtc::CreateAudioEncoderFactory<webrtc::AudioEncoderOpus>()) {
     }
@@ -98,6 +110,7 @@ public:
     }
 
 private:
+    const bool _dredUsable;
     const GroupOpusDnnWeights _weights;
     const int _dredFixedPacketLossPercent;
     const bool _dredAdaptive;
@@ -106,8 +119,10 @@ private:
 
 class GroupAudioDecoderFactory : public webrtc::AudioDecoderFactory {
 public:
+    // NANOGRAM PATCH: without a blob, Opus decoders come from `_inner`; with WebRTC-Audio-OpusDred they rebuild from
+    // DRED with the weights built into libopus all the same (the WebRTC fork's AudioDecoderOpusImpl).
     GroupAudioDecoderFactory(GroupOpusDnnWeights weights, bool includeL16) :
-    _weights(UsableOrNull(std::move(weights))),
+    _weights(WellFormedOrNull(std::move(weights))),
     _inner(includeL16 ? webrtc::CreateAudioDecoderFactory<webrtc::AudioDecoderOpus, webrtc::AudioDecoderL16>()
                       : webrtc::CreateAudioDecoderFactory<webrtc::AudioDecoderOpus>()) {
     }
@@ -149,9 +164,20 @@ bool groupOpusDredAvailable() {
 #endif
 }
 
+// NANOGRAM PATCH: Opus DRED with built-in weights.
+bool groupOpusDnnWeightsBuiltIn() {
+#ifdef TGCALLS_ENABLE_OPUS_DRED
+    return WebRtcOpus_DnnWeightsBuiltIn() == 1;
+#else
+    return false;
+#endif
+}
+
 bool groupOpusDnnWeightsUsable(const GroupOpusDnnWeights &weights) {
 #ifdef TGCALLS_ENABLE_OPUS_DRED
-    return weights && WebRtcOpus_DnnWeightsAreWellFormed(weights->data(), weights->size()) == 1;
+    // NANOGRAM PATCH: or built into libopus, blob or not.
+    return groupOpusDnnWeightsBuiltIn() ||
+        (weights && WebRtcOpus_DnnWeightsAreWellFormed(weights->data(), weights->size()) == 1);
 #else
     return false;
 #endif
@@ -183,6 +209,10 @@ std::string groupOpusDredDescription(int dredFixedPacketLossPercent, bool receiv
         ", receive " + (receive ? "on" : "off");
     if (!groupOpusDredAvailable()) {
         return result + " (not in this build)";
+    }
+    // NANOGRAM PATCH: a blob, if any, is ignored then.
+    if (groupOpusDnnWeightsBuiltIn()) {
+        return result + ", weights built in";
     }
     if (!weights) {
         return result + ", no weights";
@@ -297,6 +327,10 @@ std::string p2pOpusDredDescription(bool requested, const GroupOpusDnnWeights &we
     }
     if (!requested) {
         return "off (audio_dred false)";
+    }
+    // NANOGRAM PATCH: a blob, if any, is ignored then.
+    if (groupOpusDnnWeightsBuiltIn()) {
+        return "on, weights built in";
     }
     if (!weights) {
         return "off, no weights";

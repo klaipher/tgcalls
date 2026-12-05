@@ -890,6 +890,11 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
 }
 
 - (instancetype _Nonnull)initWithVersion:(NSString * _Nonnull)version queue:(id<OngoingCallThreadLocalContextQueueWebrtc> _Nonnull)queue proxy:(VoipProxyServerWebrtc * _Nullable)proxy networkType:(OngoingCallNetworkTypeWebrtc)networkType dataSaving:(OngoingCallDataSavingWebrtc)dataSaving derivedState:(NSData * _Nonnull)derivedState key:(NSData * _Nonnull)key isOutgoing:(bool)isOutgoing connections:(NSArray<OngoingCallConnectionDescriptionWebrtc *> * _Nonnull)connections maxLayer:(int32_t)maxLayer allowP2P:(BOOL)allowP2P allowTCP:(BOOL)allowTCP enableStunMarking:(BOOL)enableStunMarking logPath:(NSString * _Nonnull)logPath statsLogPath:(NSString * _Nonnull)statsLogPath sendSignalingData:(void (^)(NSData * _Nonnull))sendSignalingData videoCapturer:(OngoingCallThreadLocalContextVideoCapturer * _Nullable)videoCapturer preferredVideoCodec:(NSString * _Nullable)preferredVideoCodec inputDeviceId: (NSString * _Nonnull)inputDeviceId outputDeviceId: (NSString * _Nonnull)outputDeviceId {
+    return [self initWithVersion:version queue:queue proxy:proxy networkType:networkType dataSaving:dataSaving derivedState:derivedState key:key isOutgoing:isOutgoing connections:connections maxLayer:maxLayer allowP2P:allowP2P allowTCP:allowTCP enableStunMarking:enableStunMarking logPath:logPath statsLogPath:statsLogPath sendSignalingData:sendSignalingData videoCapturer:videoCapturer preferredVideoCodec:preferredVideoCodec inputDeviceId:inputDeviceId outputDeviceId:outputDeviceId customParameters:nil opusDnnWeights:nil];
+}
+
+// Opus DRED in 1:1 calls (upstream 55fad0c0): the call's custom parameters (audio_dred) and libopus's weights blob.
+- (instancetype _Nonnull)initWithVersion:(NSString * _Nonnull)version queue:(id<OngoingCallThreadLocalContextQueueWebrtc> _Nonnull)queue proxy:(VoipProxyServerWebrtc * _Nullable)proxy networkType:(OngoingCallNetworkTypeWebrtc)networkType dataSaving:(OngoingCallDataSavingWebrtc)dataSaving derivedState:(NSData * _Nonnull)derivedState key:(NSData * _Nonnull)key isOutgoing:(bool)isOutgoing connections:(NSArray<OngoingCallConnectionDescriptionWebrtc *> * _Nonnull)connections maxLayer:(int32_t)maxLayer allowP2P:(BOOL)allowP2P allowTCP:(BOOL)allowTCP enableStunMarking:(BOOL)enableStunMarking logPath:(NSString * _Nonnull)logPath statsLogPath:(NSString * _Nonnull)statsLogPath sendSignalingData:(void (^)(NSData * _Nonnull))sendSignalingData videoCapturer:(OngoingCallThreadLocalContextVideoCapturer * _Nullable)videoCapturer preferredVideoCodec:(NSString * _Nullable)preferredVideoCodec inputDeviceId: (NSString * _Nonnull)inputDeviceId outputDeviceId: (NSString * _Nonnull)outputDeviceId customParameters:(NSString * _Nullable)customParameters opusDnnWeights:(NSData * _Nullable)opusDnnWeights {
     self = [super init];
     if (self != nil) {
         _version = version;
@@ -966,6 +971,11 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
         
         std::vector<tgcalls::Endpoint> endpoints;
         
+        std::string customParametersString = "{}";
+        if (customParameters && customParameters.length != 0) {
+            customParametersString = std::string(customParameters.UTF8String);
+        }
+        
         tgcalls::Config config = {
             .initializationTimeout = _callConnectTimeout,
             .receiveTimeout = _callPacketTimeout,
@@ -981,7 +991,8 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
             .statsLogPath = std::string(statsLogPath.length == 0 ? "" : statsLogPath.UTF8String),
             .maxApiLayer = [OngoingCallThreadLocalContextWebrtc maxLayer],
             .enableHighBitrateVideo = true,
-            .preferredVideoCodecs = preferredVideoCodecs
+            .preferredVideoCodecs = preferredVideoCodecs,
+            .customParameters = customParametersString
         };
         
         auto encryptionKeyValue = std::make_shared<std::array<uint8_t, 256>>();
@@ -1127,7 +1138,10 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
                     return nullptr;
                 }
                 return webrtc::CreateAudioDeviceWithDataObserver(platformModule, std::make_unique<PrivateCallCaptionAudioObserver>(tap));
-            }
+            },
+            .opusDnnWeights = opusDnnWeights.length == 0 ? nullptr : std::make_shared<const std::vector<uint8_t>>(
+                static_cast<const uint8_t *>(opusDnnWeights.bytes),
+                static_cast<const uint8_t *>(opusDnnWeights.bytes) + opusDnnWeights.length)
         });
         _state = OngoingCallStateInitializing;
         _signalBars = 4;
@@ -1496,6 +1510,32 @@ audioDevice:(SharedCallAudioDevice * _Nullable)audioDevice
 isConference:(bool)isConference
 isActiveByDefault:(bool)isActiveByDefault
 encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt {
+    return [self initWithQueue:queue networkStateUpdated:networkStateUpdated audioLevelsUpdated:audioLevelsUpdated activityUpdated:activityUpdated inputDeviceId:inputDeviceId outputDeviceId:outputDeviceId videoCapturer:videoCapturer requestMediaChannelDescriptions:requestMediaChannelDescriptions outgoingAudioBitrateKbit:outgoingAudioBitrateKbit dredFixedPacketLossPercent:0 dredReceiveEnabled:false opusDnnWeights:nil videoContentType:videoContentType enableNoiseSuppression:enableNoiseSuppression disableAudioInput:disableAudioInput prioritizeVP8:prioritizeVP8 logPath:logPath statsLogPath:statsLogPath audioDevice:audioDevice isConference:isConference isActiveByDefault:isActiveByDefault encryptDecrypt:encryptDecrypt];
+}
+
+// Opus DRED in group calls (upstream 55fad0c0, without useReferenceImpl: the Mac runs the custom engine only).
+- (instancetype _Nonnull)initWithQueue:(id<OngoingCallThreadLocalContextQueueWebrtc> _Nonnull)queue
+    networkStateUpdated:(void (^ _Nonnull)(GroupCallNetworkState))networkStateUpdated
+    audioLevelsUpdated:(void (^ _Nonnull)(NSArray<NSNumber *> * _Nonnull))audioLevelsUpdated
+    activityUpdated:(void (^ _Nonnull)(NSArray<NSNumber *> * _Nonnull))activityUpdated
+    inputDeviceId:(NSString * _Nonnull)inputDeviceId
+    outputDeviceId:(NSString * _Nonnull)outputDeviceId
+    videoCapturer:(OngoingCallThreadLocalContextVideoCapturer * _Nullable)videoCapturer
+    requestMediaChannelDescriptions:(id<OngoingGroupCallMediaChannelDescriptionTask> _Nonnull (^ _Nonnull)(NSArray<NSNumber *> * _Nonnull, void (^ _Nonnull)(NSArray<OngoingGroupCallMediaChannelDescription *> * _Nonnull)))requestMediaChannelDescriptions
+    outgoingAudioBitrateKbit:(int32_t)outgoingAudioBitrateKbit
+    dredFixedPacketLossPercent:(int32_t)dredFixedPacketLossPercent
+    dredReceiveEnabled:(bool)dredReceiveEnabled
+    opusDnnWeights:(NSData * _Nullable)opusDnnWeights
+    videoContentType:(OngoingGroupCallVideoContentType)videoContentType
+    enableNoiseSuppression:(bool)enableNoiseSuppression
+    disableAudioInput:(bool)disableAudioInput
+    prioritizeVP8:(bool)prioritizeVP8
+    logPath:(NSString * _Nonnull)logPath
+statsLogPath:(NSString * _Nonnull)statsLogPath
+audioDevice:(SharedCallAudioDevice * _Nullable)audioDevice
+isConference:(bool)isConference
+isActiveByDefault:(bool)isActiveByDefault
+encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt {
     self = [super init];
     if (self != nil) {
         _queue = queue;
@@ -1639,6 +1679,11 @@ encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, boo
             .initialOutputDeviceId = outputDeviceId.UTF8String,
             .videoCapture = [_videoCapturer getInterface],
             .outgoingAudioBitrateKbit = outgoingAudioBitrateKbit,
+            .dredFixedPacketLossPercent = dredFixedPacketLossPercent,
+            .dredReceiveEnabled = dredReceiveEnabled,
+            .opusDnnWeights = opusDnnWeights.length == 0 ? nullptr : std::make_shared<const std::vector<uint8_t>>(
+                static_cast<const uint8_t *>(opusDnnWeights.bytes),
+                static_cast<const uint8_t *>(opusDnnWeights.bytes) + opusDnnWeights.length),
             .disableOutgoingAudioProcessing = disableOutgoingAudioProcessing,
             .disableAudioInput = disableAudioInput,
             .ios_enableSystemMute = false,

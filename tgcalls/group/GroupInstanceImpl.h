@@ -157,6 +157,7 @@ struct GroupInstanceDescriptor {
     bool dredReceiveEnabled{false};
     // Opus DRED: libopus's neural weights (GroupOpusDred.h, the blob //third-party/opus:opus_dnn_weights), which libopus
     // is built without. None, or a malformed blob: no DRED, sending or receiving, whatever the two settings above say.
+    // NANOGRAM PATCH: unless libopus has them built in (groupOpusDnnWeightsBuiltIn); then not needed, and ignored.
     std::shared_ptr<const std::vector<uint8_t>> opusDnnWeights;
     bool disableOutgoingAudioProcessing{false};
     bool disableAudioInput{false};

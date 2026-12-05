@@ -26,6 +26,10 @@ namespace tgcalls {
 // libopus is built without its neural weights (about 2 MB): the app gives them as `GroupInstanceDescriptor::
 // opusDnnWeights`, the blob libopus's dnn/write_lpcnet_weights.c writes (//third-party/opus:opus_dnn_weights). Without
 // them, or with a blob that is not well formed, the call has no DRED, sending or receiving.
+// NANOGRAM PATCH: Opus DRED with built-in weights. Nanogram's libopus has the weights compiled in (nanogram-deps
+// shared/opus/opus-options.sh, the same tables Telegram's blob is written from), which the WebRTC fork detects
+// (WebRtcOpus_DnnWeightsBuiltIn): then no blob is needed and one passed is ignored, and when DRED is used is still
+// decided by the descriptor's values (and a 1:1 call's audio_dred) alone.
 
 constexpr int kGroupDredBitrateBps = 40000;
 constexpr int kGroupDredDuration10ms = 100;
@@ -35,11 +39,17 @@ constexpr int kGroupDredDuration10ms = 100;
 using GroupOpusDnnWeights = std::shared_ptr<const std::vector<uint8_t>>;
 
 // Whether this build's WebRTC has Opus DRED: Bazel defines TGCALLS_ENABLE_OPUS_DRED (for GroupOpusDred.cpp, the one file
-// that reads it); Telegram-Mac's Package.swift and tdesktop do not, since their WebRTC has no DRED. Without it nothing
-// here asks for DRED, whatever the descriptor says. Test: group_opus_dred_unavailable_test.
+// that reads it), and so do Package.swift (macOS, since Telegram for macOS 13.4.0) and Android's CMake; tdesktop does
+// not, since its WebRTC has no DRED. Without it nothing here asks for DRED, whatever the descriptor says. Test:
+// group_opus_dred_unavailable_test.
 bool groupOpusDredAvailable();
 
-// Whether `weights` can give this call DRED: this build has it and the blob is well formed.
+// NANOGRAM PATCH: whether this build has DRED and its libopus has the neural weights built in (WebRtcOpus_
+// DnnWeightsBuiltIn; probed once per process). False without TGCALLS_ENABLE_OPUS_DRED.
+bool groupOpusDnnWeightsBuiltIn();
+
+// Whether `weights` can give this call DRED: this build has it, and its libopus has the weights built in (NANOGRAM
+// PATCH; `weights` is then not needed and may be null) or the blob is well formed.
 bool groupOpusDnnWeightsUsable(const GroupOpusDnnWeights &weights);
 
 // What the engines take from GroupInstanceDescriptor: the fixed loss figure clamped to 0...100, and 0 (no DRED sent)
@@ -60,7 +70,7 @@ webrtc::scoped_refptr<webrtc::AudioDecoderFactory> CreateGroupAudioDecoderFactor
                                                                                   bool includeL16);
 
 // For the engines' log: "send 25%, receive on, weights 1998208 bytes", "…, no weights", "…, weights N bytes, not
-// usable" or "… (not in this build)".
+// usable" or "… (not in this build)"; with the weights built into libopus "…, weights built in" (NANOGRAM PATCH).
 std::string groupOpusDredDescription(int dredFixedPacketLossPercent, bool receive, const GroupOpusDnnWeights &weights);
 
 // The value of a DRED field trial for the reference engine's own trials (GroupReferenceFieldTrials): receiving turns
@@ -114,7 +124,7 @@ webrtc::scoped_refptr<webrtc::AudioEncoderFactory> CreateP2PAudioEncoderFactory(
 std::unique_ptr<webrtc::FieldTrialsView> CreateP2PFieldTrials(bool dred);
 
 // For the engine's log: "on, weights 1998208 bytes", "off (audio_dred false)", "off, no weights", "off, weights N bytes,
-// not usable" or "off (not in this build)".
+// not usable" or "off (not in this build)"; with the weights built into libopus "on, weights built in" (NANOGRAM PATCH).
 std::string p2pOpusDredDescription(bool requested, const GroupOpusDnnWeights &weights);
 
 } // namespace tgcalls

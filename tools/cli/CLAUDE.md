@@ -172,9 +172,12 @@ One side of a call per process, so two different builds (an M123 CLI and an M159
 
 `--dred-loss N` sets every participant's `dredFixedPacketLossPercent` (1 s of DRED in every packet, libopus told N%
 loss, a fixed 40 kbit/s, no in-band FEC; tgcalls `group/GroupOpusDred.h`), `--dred-receive` their `dredReceiveEnabled`
-(DRED recovery and Opus concealment). Both need `--opus-dnn-weights PATH`, libopus's weights blob
-(`bazel build //third-party/opus:opus_dnn_weights`, then `bazel-bin/third-party/opus/opus_dnn_weights.bin`): libopus is
-built without its weights, and without the blob the engines run without DRED (their log line says `no weights`). `--egress-loss RATE` drops packets on the SFU's leg to every participant (a
+(DRED recovery and Opus concealment). Nanogram's libopus has the weights built in (nanogram-deps
+`shared/opus/opus-options.sh`, since 2026-12-05), so neither needs a blob and the engines log `weights built in`;
+`--opus-dnn-weights PATH` (libopus's weights blob, `bazel build //third-party/opus:opus_dnn_weights`, then
+`bazel-bin/third-party/opus/opus_dnn_weights.bin`) is optional and ignored by such a libopus. With Telegram's libopus
+(built without its weights, `USE_WEIGHTS_FILE`) the engines need the blob and run without DRED without it (their log
+line says `no weights`). `--egress-loss RATE` drops packets on the SFU's leg to every participant (a
 listener on bad Wi-Fi), `--ingress-loss RATE` / `--ingress-bandwidth BPS` on every participant's leg into the SFU
 (host only in split runs). Nothing is validated; check under lldb (telegram-ios plan
 `docs/superpowers/plans/2026-11-26-opus-dred-group-calls.md`, Task 6): after connecting every `WebRtcOpus_SetBitRate`
@@ -185,12 +188,15 @@ hits are few and no audio-level comparison is made.
 
 ## Opus DRED in 1:1 calls (2026-11-26)
 
-`--opus-dnn-weights PATH` also gives every 1:1 instance the weights (`Descriptor::opusDnnWeights`, in
-`createInstance`; allowed with `--split caller|callee`). `InstanceV2ReferenceImpl` (10.0.0, 11.0.0) then runs DRED in
-libopus's adaptive mode unless its `--custom-params` / `--custom-params2` say `{"audio_dred":false}`; the other
-engines ignore the weights. Each side logs `InstanceV2ReferenceImpl: Opus DRED on, weights 1998208 bytes, audio
-48000-64000 bps (caller)` (or `off (audio_dred false)`, `off, no weights`, with `audio 32768 bps`), the encoders `Opus
-encoder with DRED: 1000 ms, loss figure 0%, …` and the decoders `Opus DRED receive …` lines. The bitrate allocator
+`InstanceV2ReferenceImpl` (10.0.0, 11.0.0) runs DRED in libopus's adaptive mode by default, with the weights built
+into Nanogram's libopus, unless its `--custom-params` / `--custom-params2` say `{"audio_dred":false}`; the other
+engines have no DRED. `--opus-dnn-weights PATH` also gives every 1:1 instance the blob (`Descriptor::opusDnnWeights`, in
+`createInstance`; allowed with `--split caller|callee`), which only a libopus without built-in weights needs. Each
+side logs `InstanceV2ReferenceImpl: Opus DRED on, weights built in, audio 48000-64000 bps (caller)` (or `off
+(audio_dred false)`, with `audio 32768 bps`; with Telegram's libopus `on, weights 1998208 bytes` or `off, no
+weights`), the encoders `Opus encoder with DRED: 1000 ms, loss figure 0%, …, weights built in` and the decoders `Opus
+DRED receive …` lines. To measure what 1:1 DRED costs and gives: `run-quality-matrix.sh --versions "11.0.0" --losses
+"0 0.05 0.15 0.3"` with and without `{"audio_dred":false}` in the custom parameters (PESQ and audio kbit/s). The bitrate allocator
 asks for 70400–86400 bps (`UpdateAllocationLimits`: the call's `WebRTC-Audio-Allocation` range plus 22.4 kbit/s of
 packet overhead); without DRED 55168 both. The 1:1 media goes host to host with no way to drop packets, so WebRTC
 measures 0% and no packet carries DRED here: the loss → DRED behaviour is `opus_dred_encoder_test`'s and
