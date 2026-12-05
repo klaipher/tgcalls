@@ -1,3 +1,6 @@
+#if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")
+#include "CallsRemoteAudio.hpp"
+#endif
 #include "BoundedHistory.h"
 #include "CallLogRedaction.h"
 #include "v2/InstanceV2ReferenceImpl.h"
@@ -601,6 +604,11 @@ public:
         peerConnectionFactoryDependencies.audio_encoder_factory = CreateP2PAudioEncoderFactory(_dred, _opusDnnWeights);
         peerConnectionFactoryDependencies.audio_decoder_factory =
             CreateGroupAudioDecoderFactory(_dred ? _opusDnnWeights : nullptr, false);
+#if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")
+        const bool sandboxAudio = calls::audio::enabled();
+        peerConnectionFactoryDependencies.audio_decoder_factory = calls::audio::wrapFactory(peerConnectionFactoryDependencies.audio_decoder_factory, sandboxAudio);
+        if (sandboxAudio) peerConnectionFactoryDependencies.audio_mixer = calls::audio::makeMixer();
+#endif
 
 #if TGCALLS_ENABLE_AV1
         // AV1 is offered (and decoded) unless the server's video_av1 is false; this side encodes it only where the

@@ -1,3 +1,6 @@
+#if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")
+#include "CallsRemoteAudio.hpp"
+#endif
 #include "BoundedHistory.h"
 #include "GroupInstanceCustomImpl.h"
 
@@ -1310,6 +1313,11 @@ public:
         peerConnectionFactoryDeps.audio_encoder_factory =
             CreateGroupAudioEncoderFactory(_dredFixedPacketLossPercent, _opusDnnWeights, true);
         peerConnectionFactoryDeps.audio_decoder_factory = CreateGroupAudioDecoderFactory(_opusDnnWeights, true);
+#if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")
+        const bool sandboxAudio = calls::audio::enabled();
+        peerConnectionFactoryDeps.audio_decoder_factory = calls::audio::wrapFactory(peerConnectionFactoryDeps.audio_decoder_factory, sandboxAudio);
+        if (sandboxAudio) peerConnectionFactoryDeps.audio_mixer = calls::audio::makeMixer();
+#endif
 
         // preferHardwareEncoding is what selects the in-app screencast's encoder (DarwinInterface).
 #if defined(TGCALLS_ENABLE_AV1) && TGCALLS_ENABLE_AV1
