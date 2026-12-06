@@ -138,3 +138,18 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Upstream: Telegram copies the opus headers to `SharedHeaders/libopus/webrtc`; we forward them. Sync: drop the shims if
   the Mac build ships the headers at that path.
 
+### Crash fixes from Telegram for macOS 13.4.0 (2026-12-06)
+- What: six commits from Telegram's macOS line (tgcalls `loom/beta-sync-2026-11-27`, pin 55fad0c0) that are not on the
+  iOS 13.5 line we are based on (9437d612) or on `development`: recording restarts with playout on an output-device change
+  (dae910e), NALU length checks in the Darwin HEVC rewriter (425af3e), Mac video views without Metal (b328ce7), screen-share
+  frames that round to 0 px dropped (55fad0c), the 1:1 incoming video sink list under a mutex (4d3f50e), `api/scoped_refptr.h`
+  included instead of forward-declared (b676377).
+- Why: crash fixes Telegram ships in macOS 13.4.0; the shared files reach iOS and Android too.
+- Where: `tgcalls/AudioDeviceHelper.cpp`, `tgcalls/platform/darwin/h265_nalu_rewriter.cc`,
+  `tgcalls/platform/darwin/VideoMetalViewMac.mm`, `tgcalls/desktop_capturer/DesktopCaptureSourceHelper.cpp`,
+  `tgcalls/v2/InstanceV2Impl.cpp`, `tgcalls/Instance.h`, `tgcalls/group/GroupInstanceImpl.h`,
+  `tgcalls/FakeAudioDeviceModule.h` (ours 91420b7, 392e328, 5e93391, 8b7e6b0, d934291, 25f596f).
+- Upstream: yes, Telegram's own commits, unchanged except 4d3f50e's M159 renames.
+- Sync: when the iOS line or `development` takes them, take upstream's side of these hunks. Check with
+  `git diff 55fad0c0 HEAD -- <the files above>`: AudioDeviceHelper.cpp, h265_nalu_rewriter.cc and FakeAudioDeviceModule.h
+  are identical, InstanceV2Impl's `VideoSinkImpl` is identical, and every other line shown is one of ours.

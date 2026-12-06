@@ -7,6 +7,33 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- Crash fixes from Telegram for macOS 13.4.0 (its tgcalls pin 55fad0c0, branch `loom/beta-sync-2026-11-27`; none of them
+  is on the iOS 13.5 line we are based on, 9437d612, or on `development`). Cherry-picked with `-x` unless noted; each
+  touched region now matches upstream's 55fad0c0.
+  - Output-device switch: `SetAudioOutputDeviceById` (`AudioDeviceHelper.cpp`) also stops recording when it is on, and
+    initialises and restarts it after playout (upstream dae910e; ours 91420b7).
+  - HEVC encoder output: `H265CMSampleBufferToAnnexBBuffer` (`platform/darwin/h265_nalu_rewriter.cc`) fails the frame
+    when a NALU length field is truncated or points past the end of the buffer, instead of reading out of bounds
+    (425af3e; 392e328).
+  - macOS: `VideoMetalViewMac`'s `configure` returns without a Metal layer or renderer when Metal is unavailable, instead
+    of asserting (b328ce7; 5e93391).
+  - Desktop screen share: `DesktopCaptureSourceHelper::OnCaptureResult` drops a frame whose fitted size rounds down to
+    0 px, instead of aborting in `I420Buffer::Create` (55fad0c; 8b7e6b0). The upstream commit has no DRED change; our
+    DRED (da525a7) is untouched.
+  - 1:1 calls (InstanceV2Impl, 7/8/9/12/13): `VideoSinkImpl` guards its sink list with a mutex in `OnFrame`,
+    `OnDiscardedFrame` and `addSink`; `addSink` on the media thread could reallocate the vector while the decode
+    thread walked it. Ported from 4d3f50e with the M159 names (`webrtc::VideoSinkInterface`, `std::optional`; d934291).
+    Deadlock check: `addSink` runs only on the media thread and never calls a sink under the lock (`_lastFrame` is never
+    assigned); `OnFrame` calls the sinks under the lock, and none of them (Darwin renderer adapters, the iOS/macOS
+    group sink adapters, the CLI sinks) calls `addSink` or waits on the media thread (`setIncomingVideoOutput` only
+    posts to it), so there is no same-thread re-entry and no lock-order cycle.
+  - Build only: `Instance.h`, `group/GroupInstanceImpl.h` and `FakeAudioDeviceModule.h` include `api/scoped_refptr.h`
+    instead of forward-declaring `scoped_refptr`, so Xcode 26's clang accepts M159's nullability annotations on it
+    (b676377; 25f596f).
+  - Not taken: f0b3358 (group calls stop delivering RTCP after teardown) is already here as upstream ffbf1c8's
+    `_rtcpSubscriptionAlive` (merged with the 13.5 sync), the form upstream's 55fad0c0 keeps too. The macOS feature
+    commits on that branch (live captions, ScreenCaptureKit capture, legacy broadcast removal, the macOS reference
+    group engine, Windows-only 690e815) wait for the Mac 13.4.0 sync.
 - Opus DRED with the weights built into libopus: `group/GroupOpusDred.{h,cpp}` `groupOpusDnnWeightsBuiltIn()`;
   `groupOpusDnnWeightsUsable` = available && (built in || well-formed blob); the encoder factory decides DRED by usability
   and passes on only a well-formed blob (`WellFormedOrNull`); descriptions say `weights built in`. Test:
