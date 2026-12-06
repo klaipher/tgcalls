@@ -1,25 +1,34 @@
-#import <TargetConditionals.h>
-#if TARGET_OS_OSX
-
 #ifndef TGCALLS_SCREEN_CAPTURE_KIT_CAPTURER_H
 #define TGCALLS_SCREEN_CAPTURE_KIT_CAPTURER_H
-#ifndef WEBRTC_IOS
-#import <Foundation/Foundation.h>
 
-#import "api/media_stream_interface.h"
-#import "tgcalls/platform/darwin/VideoCameraCapturerMac.h"
+#if defined(TGCALLS_USE_SCREENCAPTUREKIT) && !defined(WEBRTC_IOS)
+
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+
+#include <functional>
+#include <memory>
+
+#import "api/video/video_frame.h"
+#import "api/video/video_sink_interface.h"
+#import "base/RTCVideoFrame.h"
 #import "tgcalls/desktop_capturer/DesktopCaptureSource.h"
 
-API_AVAILABLE(macos(14.0))
-@interface ScreenCaptureKitCapturer : NSObject<CapturerInterface>
+API_AVAILABLE(macos(12.3))
+@interface ScreenCaptureKitCapturer : NSObject
 
-+ (bool)isEnabled;
++ (BOOL)isEnabled;
 
-- (instancetype)initWithSource:(webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface>)trackSource captureSource:(tgcalls::DesktopCaptureSource)captureSource;
+- (instancetype)initWithSource:(tgcalls::DesktopCaptureSource)source data:(tgcalls::DesktopCaptureSourceData)data frameReceived:(void (^)(RTC_OBJC_TYPE(RTCVideoFrame) *frame))frameReceived;
+
+- (void)start;
+- (void)stop;
+- (void)setOnFatalError:(std::function<void()>)error;
+- (void)setOnPause:(std::function<void(bool)>)pause;
+- (void)setSecondaryOutput:(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>>)sink;
 
 @end
 
 #endif
-#endif
 
-#endif // TARGET_OS_OSX
+#endif

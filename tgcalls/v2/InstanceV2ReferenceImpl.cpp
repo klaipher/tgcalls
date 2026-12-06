@@ -64,9 +64,7 @@
 #include "v2/ExternalSignalingConnection.h"
 #include "v2/SignalingSctpConnection.h"
 #include "v2/ReflectorRelayPortFactory.h"
-#if !defined(SWIFT_PACKAGE) && !defined(TGCALLS_WEBRTC_WITHOUT_TELEGRAM_SEAMS)
 #include "v2/MtProtoDtlsTransport.h"
-#endif
 #include "v2/CustomParameters.h"
 #include "v2/VideoStatsLog.h"
 #include "AudioLossPolicy.h"
@@ -606,7 +604,7 @@ public:
             CreateGroupAudioDecoderFactory(_dred ? _opusDnnWeights : nullptr, false);
 #if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")
         const bool sandboxAudio = calls::audio::enabled();
-        peerConnectionFactoryDependencies.audio_decoder_factory = calls::audio::wrapFactory(peerConnectionFactoryDependencies.audio_decoder_factory, sandboxAudio);
+        peerConnectionFactoryDependencies.audio_decoder_factory = calls::audio::wrapFactory(peerConnectionFactoryDependencies.audio_decoder_factory, sandboxAudio, _dred ? _opusDnnWeights : nullptr);
         if (sandboxAudio) peerConnectionFactoryDependencies.audio_mixer = calls::audio::makeMixer();
 #endif
 
@@ -662,17 +660,7 @@ public:
 
         _peerConnectionFactory = webrtc::CreateModularPeerConnectionFactory(std::move(peerConnectionFactoryDependencies));
 
-#if !defined(SWIFT_PACKAGE)
         _useMtProto = getCustomParameterBool(_customParameters, "network_use_mtproto");
-#ifdef TGCALLS_WEBRTC_WITHOUT_TELEGRAM_SEAMS
-        // This WebRTC (desktop-app tg_owt) has no Options::external_transport_security
-        // or PeerConnectionDependencies::dtls_transport_factory, so mtproto cannot take
-        // the DTLS slot: keep stock DTLS-SRTP, as builds before MtProtoDtlsTransport did.
-        if (_useMtProto) {
-            RTC_LOG(LS_WARNING) << "network_use_mtproto requested; this WebRTC build has no mtproto DTLS seam, using DTLS-SRTP";
-            _useMtProto = false;
-        }
-#else
         if (_useMtProto) {
             // Half one of two that MUST travel together (the other is the
             // MtProtoDtlsTransportFactory on the dependencies below). Selects the
@@ -684,9 +672,6 @@ public:
             factoryOptions.external_transport_security = true;
             _peerConnectionFactory->SetOptions(factoryOptions);
         }
-#endif
-
-#endif
 
         webrtc::PeerConnectionDependencies peerConnectionDependencies(nullptr);
 
@@ -955,12 +940,10 @@ public:
             }
         }
 
-#if !defined(SWIFT_PACKAGE) && !defined(TGCALLS_WEBRTC_WITHOUT_TELEGRAM_SEAMS)
         if (_useMtProto) {
             // Half two: see the factory option above.
             peerConnectionDependencies.dtls_transport_factory = std::make_unique<MtProtoDtlsTransportFactory>(_encryptionKey);
         }
-#endif
 
         auto peerConnectionOrError = _peerConnectionFactory->CreatePeerConnectionOrError(peerConnectionConfiguration, std::move(peerConnectionDependencies));
         if (peerConnectionOrError.ok()) {

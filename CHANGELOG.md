@@ -7,6 +7,33 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- Merge of Telegram for macOS 13.4.0's tgcalls pin 55fad0c0 (branch `loom/beta-sync-2026-11-27`) into `nanogram`, owner
+  rule "always take upstream": conflicts resolved with upstream's code, our changes ported on top. Merge base acbf59f.
+  - Taken: live captions (e149fd8, 582a3c1, 26a4b92, cbf5b21: `macos/Sources/CallAudioTap`, the bridge's incoming-audio
+    handler), the macOS reference group engine (eefff61, 9f164b4, 58277c1, 5dcd453, ff1122f, cfddf43:
+    `GroupInstanceReferenceImpl` and `InstanceV2CompatImpl` are built by the Mac `Package.swift` now, device handling
+    and playout restart in the reference engine, `useReferenceImpl` on the group initializer), Telegram's
+    ScreenCaptureKit (42e7ff4, fa1df96: `ScreenCaptureKitCapturer` with `frameReceived`, driven by
+    `DesktopSharingCapturer`), the legacy broadcast removal (acf64be), and its smaller fixes (broadcast command queue
+    reserve, video decoder context swap, sample-buffer view rotation and gravity).
+  - Our H28 ScreenCaptureKit capturer is gone; `VideoCapturerInterfaceImpl` always goes through
+    `DesktopSharingCapturer` again. H28 fixes ported onto upstream's capturer: the share excludes the app's own windows
+    on a display capture (a share of the call window never mirrors itself); output is tagged sRGB with the BT.601
+    matrix (upstream asked for the display's colour space, which labels a wide-gamut screen wrongly), and a frame
+    without a matrix attachment gets the BT.601 tag (`TGScreenCaptureTagFrame`, Q5); a still screen is repeated at most
+    10 times a second by `StillScreenRepeater` (upstream repeated at about 1.5 frame intervals); a pause or a restart
+    forgets the last picture, so a resumed capture never repeats the picture from before the pause (eb170af's rule).
+    The picker (`ScreenCaptureKitSources`, `DesktopCaptureSourceViewMac`) is ours and unchanged. The defaults key
+    `tgcalls.useLegacyScreenCapture` still switches ScreenCaptureKit off, next to upstream's `TGCallsDisableScreenCaptureKit`.
+  - MtProto DTLS seam: `TGCALLS_WEBRTC_WITHOUT_TELEGRAM_SEAMS` and its fallback are removed (upstream builds the seam
+    on macOS too); the Mac builds the same klaipher/webrtc fork as iOS, which has the seams.
+  - `calls::audio::wrapFactory` takes upstream's third argument (the DRED weights) in `GroupInstanceCustomImpl`,
+    `GroupInstanceReferenceImpl` and `InstanceV2ReferenceImpl`; this needs the 13.4.0 `CallsMediaIsolation` package.
+  - Kept ours: M159 names, `VideoSinkImpl` mutex, darwin HEVC NALU checks, DRED, `BoundedHistory`/`CallLogRedaction`
+    includes, Metal renderer YCbCr matrix and range handling (`VideoMetalViewMac`).
+  - Package.swift: no change to the Android or iOS source lists (no file added or removed outside `macos/` and
+    `tgcalls/platform/darwin`).
+
 - Crash fixes from Telegram for macOS 13.4.0 (its tgcalls pin 55fad0c0, branch `loom/beta-sync-2026-11-27`; none of them
   is on the iOS 13.5 line we are based on, 9437d612, or on `development`). Cherry-picked with `-x` unless noted; each
   touched region now matches upstream's 55fad0c0.

@@ -1,72 +1,112 @@
-#import <TargetConditionals.h>
-#if TARGET_OS_OSX
+#import "tgcalls/platform/darwin/ScreenCaptureKitCapturer.h"
 
-#import "ScreenCaptureKitCapturer.h"
+#if defined(TGCALLS_USE_SCREENCAPTUREKIT) && !defined(WEBRTC_IOS)
 
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
-#import <AppKit/AppKit.h>
+#import <CoreMedia/CoreMedia.h>
+#import <CoreVideo/CoreVideo.h>
 
-#include "rtc_base/time_utils.h"
-#include "pc/video_track_source_proxy.h"
-#include "sdk/objc/native/src/objc_frame_buffer.h"
-#import "base/RTCVideoFrame.h"
+#include <optional>
+
 #import "components/video_frame_buffer/RTCCVPixelBuffer.h"
+#include "sdk/objc/native/src/objc_frame_buffer.h"
+#include "rtc_base/time_utils.h"
 
 #import "ScreenCaptureKitConfiguration.h"
 #include "ScreenShareResendPolicy.h"
-#import "TGRTCCVPixelBuffer.h"
-#include "DarwinVideoSource.h"
 
-static NSString *const TGScreenCaptureLegacyDefaultsKey = @"tgcalls.useLegacyScreenCapture";
-static const CGSize TGScreenCaptureBoundingSize = { 1920.0, 1080.0 };
-static const double TGScreenCaptureFramesPerSecond = 25.0;
+namespace {
 
-static int64_t TGScreenCaptureHostClockNs() {
-    CMTime now = CMClockGetTime(CMClockGetHostTimeClock());
-    return (int64_t)(CMTimeGetSeconds(now) * (double)webrtc::kNumNanosecsPerSec);
+NSString *const kDisableScreenCaptureKitKey = @"TGCallsDisableScreenCaptureKit";
+NSString *const kLegacyScreenCaptureKey = @"tgcalls.useLegacyScreenCapture";
+
+CGSize outputSizeForContent(CGSize contentPixelSize, tgcalls::DesktopSize aspectSize) {
+    CGFloat maxLongSide = MAX(aspectSize.width, aspectSize.height);
+    CGFloat maxShortSide = MIN(aspectSize.width, aspectSize.height);
+    CGFloat longSide = MAX(contentPixelSize.width, contentPixelSize.height);
+    CGFloat shortSide = MIN(contentPixelSize.width, contentPixelSize.height);
+    CGFloat scale = 1.0;
+    if (maxLongSide > 0.0 && maxShortSide > 0.0 && longSide > 0.0 && shortSide > 0.0) {
+        scale = MIN(1.0, MIN(maxLongSide / longSide, maxShortSide / shortSide));
+    }
+    int width = (int)floor(contentPixelSize.width * scale);
+    int height = (int)floor(contentPixelSize.height * scale);
+    width -= width % 4;
+    height -= height % 4;
+    return CGSizeMake(MAX(width, 4), MAX(height, 4));
 }
 
-static tgcalls::DarwinVideoTrackSource *getScreenCaptureVideoSource(const webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> nativeSource) {
-    webrtc::VideoTrackSourceProxy *proxySource = static_cast<webrtc::VideoTrackSourceProxy *>(nativeSource.get());
-    return static_cast<tgcalls::DarwinVideoTrackSource *>(proxySource->internal());
+struct DisplayInfo {
+    CGFloat scale = 1.0;
+    CGSize pixelSize = CGSizeZero;
+};
+
+DisplayInfo displayInfo(CGDirectDisplayID displayId) {
+    DisplayInfo info;
+    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayId);
+    if (mode != nullptr) {
+        size_t pointWidth = CGDisplayModeGetWidth(mode);
+        size_t pixelWidth = CGDisplayModeGetPixelWidth(mode);
+        info.pixelSize = CGSizeMake(pixelWidth, CGDisplayModeGetPixelHeight(mode));
+        if (pointWidth != 0) {
+            info.scale = (CGFloat)pixelWidth / (CGFloat)pointWidth;
+        }
+        CGDisplayModeRelease(mode);
+    } else {
+        info.pixelSize = CGSizeMake(CGDisplayPixelsWide(displayId), CGDisplayPixelsHigh(displayId));
+    }
+    return info;
 }
 
+CGDirectDisplayID displayContainingRect(CGRect rect) {
+    CGDirectDisplayID displayId = CGMainDisplayID();
+    uint32_t count = 0;
+    CGPoint center = CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect));
+    CGDirectDisplayID found = 0;
+    if (CGGetDisplaysWithPoint(center, 1, &found, &count) == kCGErrorSuccess && count > 0) {
+        displayId = found;
+    }
+    return displayId;
+}
+
+}
+
+API_AVAILABLE(macos(12.3))
 @interface ScreenCaptureKitCapturer () <SCStreamOutput, SCStreamDelegate>
 @end
 
 @implementation ScreenCaptureKitCapturer {
-    webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> _trackSource;
-    long long _sourceId;
-    bool _sourceIsWindow;
-    std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> _uncroppedSink;
-    std::function<void()> _onFatalError;
-    std::function<void(bool)> _onPause;
+    std::optional<tgcalls::DesktopCaptureSource> _source;
+    tgcalls::DesktopCaptureSourceData _data;
+    void (^_frameReceived)(RTC_OBJC_TYPE(RTCVideoFrame) *);
     dispatch_queue_t _queue;
     SCStream *_stream;
-    // Touched only on _queue: the stream whose frames are accepted. Samples that a stopped stream had already
-    // queued on _queue arrive after the stop block and must not repopulate _lastVideoFrame or reach the encoder.
-    SCStream *_activeStream;
-    NSInteger _generation;
-    bool _isRunning;
-    bool _isPaused;
-    // Touched on _queue only. ScreenCaptureKit sends a frame only when the screen changed, so the last one is
-    // sent again while the screen stands still (see StillScreenRepeater).
+    uint64_t _generation;
+    BOOL _isRunning;
+    BOOL _isPaused;
+    BOOL _hasFatalError;
+    BOOL _isReconfiguring;
+    CGSize _configuredSize;
     tgcalls::StillScreenRepeater _repeater;
-    RTCVideoFrame *_lastVideoFrame;
+    std::function<void()> _onFatalError;
+    std::function<void(bool)> _onPause;
+    std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> _secondarySink;
+    RTC_OBJC_TYPE(RTCCVPixelBuffer) *_lastBuffer;
     dispatch_source_t _repeatTimer;
 }
 
-+ (bool)isEnabled {
-    return ![[NSUserDefaults standardUserDefaults] boolForKey:TGScreenCaptureLegacyDefaultsKey];
++ (BOOL)isEnabled {
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    return ![defaults boolForKey:kDisableScreenCaptureKitKey] && ![defaults boolForKey:kLegacyScreenCaptureKey];
 }
 
-- (instancetype)initWithSource:(webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface>)trackSource captureSource:(tgcalls::DesktopCaptureSource)captureSource {
+- (instancetype)initWithSource:(tgcalls::DesktopCaptureSource)source data:(tgcalls::DesktopCaptureSourceData)data frameReceived:(void (^)(RTC_OBJC_TYPE(RTCVideoFrame) *))frameReceived {
     self = [super init];
     if (self != nil) {
-        _trackSource = trackSource;
-        _sourceId = captureSource.uniqueId();
-        _sourceIsWindow = captureSource.isWindow();
-        _queue = dispatch_queue_create("org.telegram.tgcalls.ScreenCaptureKitCapturer", DISPATCH_QUEUE_SERIAL);
+        _source = source;
+        _data = data;
+        _frameReceived = [frameReceived copy];
+        _queue = dispatch_queue_create("org.telegram.tgcalls.ScreenCaptureKitCapturer", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     }
     return self;
 }
@@ -75,70 +115,120 @@ static tgcalls::DarwinVideoTrackSource *getScreenCaptureVideoSource(const webrtc
     if (_repeatTimer != nil) {
         dispatch_source_cancel(_repeatTimer);
     }
-    [_stream stopCaptureWithCompletionHandler:nil];
-}
-
-- (void)setOnFatalError:(std::function<void ()>)error {
-    _onFatalError = error;
-}
-
-- (void)setOnPause:(std::function<void (bool)>)pause {
-    _onPause = pause;
-}
-
-- (void)setUncroppedSink:(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>>)sink {
-    dispatch_async(_queue, ^{
-        self->_uncroppedSink = sink;
-    });
-}
-
-- (void)setPreferredCaptureAspectRatio:(float)aspectRatio {
-}
-
-- (void)setIsEnabled:(bool)isEnabled {
-    if (_isPaused == !isEnabled) {
-        return;
-    }
-    _isPaused = !isEnabled;
-    if (isEnabled) {
-        [self start];
-    } else {
-        [self stop];
-    }
 }
 
 - (void)start {
-    if (_isRunning) {
-        return;
-    }
-    _isRunning = true;
-    _generation += 1;
-    NSInteger generation = _generation;
-    long long uniqueId = _sourceId;
-    bool isWindow = _sourceIsWindow;
-    __weak ScreenCaptureKitCapturer *weakSelf = self;
-    [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:NO completionHandler:^(SCShareableContent *content, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
+    dispatch_async(_queue, ^{
+        if (self->_isRunning || self->_hasFatalError) {
+            return;
+        }
+        self->_isRunning = YES;
+        self->_lastBuffer = nil;
+        self->_repeater.reset();
+        uint64_t generation = ++self->_generation;
+        __weak ScreenCaptureKitCapturer *weakSelf = self;
+        [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:NO completionHandler:^(SCShareableContent *content, NSError *error) {
             ScreenCaptureKitCapturer *strongSelf = weakSelf;
-            if (strongSelf == nil || strongSelf->_generation != generation || !strongSelf->_isRunning) {
+            if (strongSelf == nil) {
                 return;
             }
-            [strongSelf startWithContent:content uniqueId:uniqueId isWindow:isWindow];
-        });
-    }];
+            dispatch_async(strongSelf->_queue, ^{
+                [strongSelf startWithContent:content error:error generation:generation];
+            });
+        }];
+    });
 }
 
-- (void)startWithContent:(SCShareableContent *)content uniqueId:(long long)uniqueId isWindow:(bool)isWindow {
+- (void)stop {
+    dispatch_async(_queue, ^{
+        [self stopCapture];
+    });
+}
+
+- (void)stopCapture {
+    _isRunning = NO;
+    _generation += 1;
+    _repeater.reset();
+    if (_repeatTimer != nil) {
+        dispatch_source_cancel(_repeatTimer);
+        _repeatTimer = nil;
+    }
+    SCStream *stream = _stream;
+    _stream = nil;
+    _lastBuffer = nil;
+    _isReconfiguring = NO;
+    if (stream != nil) {
+        [stream stopCaptureWithCompletionHandler:^(NSError *error) {
+        }];
+    }
+}
+
+- (void)setOnFatalError:(std::function<void()>)error {
+    dispatch_async(_queue, ^{
+        self->_onFatalError = error;
+        if (self->_hasFatalError && error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                error();
+            });
+        }
+    });
+}
+
+- (void)setOnPause:(std::function<void(bool)>)pause {
+    dispatch_async(_queue, ^{
+        self->_onPause = pause;
+        if (self->_isPaused && pause) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                pause(true);
+            });
+        }
+    });
+}
+
+- (void)setSecondaryOutput:(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>>)sink {
+    dispatch_async(_queue, ^{
+        self->_secondarySink = sink;
+    });
+}
+
+- (void)startWithContent:(SCShareableContent *)content error:(NSError *)error generation:(uint64_t)generation {
+    if (!_isRunning || generation != _generation) {
+        return;
+    }
+    if (content == nil) {
+        [self reportFatalError];
+        return;
+    }
     SCContentFilter *filter = nil;
-    CGSize sourcePixelSize = CGSizeZero;
-    if (isWindow) {
-        for (SCWindow *window in content.windows) {
-            if ((long long)window.windowID == uniqueId) {
-                filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
+    DisplayInfo info;
+    CGSize contentPixelSize = CGSizeZero;
+    if (_source->isWindow()) {
+        SCWindow *window = nil;
+        for (SCWindow *candidate in content.windows) {
+            if ((long long)candidate.windowID == _source->uniqueId()) {
+                window = candidate;
                 break;
             }
         }
+        if (window == nil) {
+            [self reportFatalError];
+            return;
+        }
+        filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
+        info = displayInfo(displayContainingRect(window.frame));
+        contentPixelSize = CGSizeMake(window.frame.size.width * info.scale, window.frame.size.height * info.scale);
     } else {
+        SCDisplay *display = nil;
+        for (SCDisplay *candidate in content.displays) {
+            if ((long long)candidate.displayID == _source->uniqueId()) {
+                display = candidate;
+                break;
+            }
+        }
+        if (display == nil) {
+            [self reportFatalError];
+            return;
+        }
         NSMutableArray<SCRunningApplication *> *excluded = [[NSMutableArray alloc] init];
         pid_t ownPid = [NSProcessInfo processInfo].processIdentifier;
         for (SCRunningApplication *application in content.applications) {
@@ -146,142 +236,225 @@ static tgcalls::DarwinVideoTrackSource *getScreenCaptureVideoSource(const webrtc
                 [excluded addObject:application];
             }
         }
-        for (SCDisplay *display in content.displays) {
-            if ((long long)display.displayID == uniqueId) {
-                filter = [[SCContentFilter alloc] initWithDisplay:display excludingApplications:excluded exceptingWindows:@[]];
-                break;
-            }
-        }
+        filter = [[SCContentFilter alloc] initWithDisplay:display excludingApplications:excluded exceptingWindows:@[]];
+        info = displayInfo(display.displayID);
+        contentPixelSize = info.pixelSize;
     }
-    if (filter == nil) {
-        [self reportFatalError];
-        return;
-    }
-    CGFloat scale = filter.pointPixelScale > 0.0 ? filter.pointPixelScale : 1.0;
-    sourcePixelSize = CGSizeMake(filter.contentRect.size.width * scale, filter.contentRect.size.height * scale);
-    CGSize outputSize = TGScreenCaptureOutputSize(sourcePixelSize, TGScreenCaptureBoundingSize);
-    SCStreamConfiguration *configuration = TGScreenCaptureStreamConfiguration(outputSize, TGScreenCaptureFramesPerSecond, isWindow ? NO : YES);
+
+    SCStreamConfiguration *configuration = [[SCStreamConfiguration alloc] init];
+    _configuredSize = outputSizeForContent(contentPixelSize, _data.aspectSize);
+    configuration.width = (size_t)_configuredSize.width;
+    configuration.height = (size_t)_configuredSize.height;
+    configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    configuration.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_601_4;
+    configuration.colorSpaceName = kCGColorSpaceSRGB;
+    configuration.minimumFrameInterval = CMTimeMake(1, (int32_t)MAX(1.0, round(_data.fps)));
+    configuration.showsCursor = _data.captureMouse;
+    configuration.queueDepth = 5;
 
     SCStream *stream = [[SCStream alloc] initWithFilter:filter configuration:configuration delegate:self];
-    NSError *outputError = nil;
-    if (![stream addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:_queue error:&outputError]) {
+    NSError *addError = nil;
+    if (![stream addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:_queue error:&addError]) {
         [self reportFatalError];
         return;
     }
     _stream = stream;
-    [self startRepeatingForStream:stream];
     __weak ScreenCaptureKitCapturer *weakSelf = self;
-    [stream startCaptureWithCompletionHandler:^(NSError *error) {
-        if (error != nil) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf reportFatalError];
-            });
-        }
-    }];
-}
-
-- (void)stop {
-    if (!_isRunning) {
-        return;
-    }
-    _isRunning = false;
-    _generation += 1;
-    SCStream *stream = _stream;
-    _stream = nil;
-    [stream stopCaptureWithCompletionHandler:nil];
-    [self stopRepeating];
-}
-
-- (void)startRepeatingForStream:(SCStream *)stream {
-    dispatch_async(_queue, ^{
-        // A new capture never starts from the picture before the pause.
-        self->_activeStream = stream;
-        self->_repeater.reset();
-        self->_lastVideoFrame = nil;
-        if (self->_repeatTimer != nil) {
+    [stream startCaptureWithCompletionHandler:^(NSError *startError) {
+        if (startError == nil) {
             return;
         }
-        dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self->_queue);
-        uint64_t interval = (uint64_t)tgcalls::StillScreenRepeater::kIntervalNs;
-        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)interval), interval, interval / 10);
-        __weak ScreenCaptureKitCapturer *weakSelf = self;
-        dispatch_source_set_event_handler(timer, ^{
-            [weakSelf resendLastFrameIfStill];
-        });
-        self->_repeatTimer = timer;
-        dispatch_resume(timer);
-    });
-}
-
-- (void)stopRepeating {
-    dispatch_async(_queue, ^{
-        if (self->_repeatTimer != nil) {
-            dispatch_source_cancel(self->_repeatTimer);
-            self->_repeatTimer = nil;
+        ScreenCaptureKitCapturer *strongSelf = weakSelf;
+        if (strongSelf == nil) {
+            return;
         }
-        self->_activeStream = nil;
-        self->_repeater.reset();
-        self->_lastVideoFrame = nil;
-    });
+        dispatch_async(strongSelf->_queue, ^{
+            if (strongSelf->_stream == stream) {
+                [strongSelf reportFatalError];
+            }
+        });
+    }];
+    [self startRepeatTimer];
 }
 
-// On _queue. Hands the last frame to the encoder again when the screen has not changed for an interval, so a
-// viewer who joins or a keyframe request after loss still gets a picture.
-- (void)resendLastFrameIfStill {
-    if (_lastVideoFrame == nil) {
+- (void)startRepeatTimer {
+    if (_repeatTimer != nil) {
+        dispatch_source_cancel(_repeatTimer);
+    }
+    uint64_t interval = (uint64_t)tgcalls::StillScreenRepeater::kIntervalNs;
+    _repeatTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _queue);
+    dispatch_source_set_timer(_repeatTimer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)interval), interval, interval / 10);
+    __weak ScreenCaptureKitCapturer *weakSelf = self;
+    dispatch_source_set_event_handler(_repeatTimer, ^{
+        [weakSelf repeatLastFrameIfNeeded];
+    });
+    dispatch_resume(_repeatTimer);
+}
+
+- (void)repeatLastFrameIfNeeded {
+    if (!_isRunning || _isPaused || _lastBuffer == nil) {
         return;
     }
-    int64_t clockNs = TGScreenCaptureHostClockNs();
-    int64_t timeStampNs = 0;
-    if (!_repeater.takeResend(clockNs, &timeStampNs)) {
+    int64_t timestampNs = 0;
+    if (_repeater.takeResend(webrtc::TimeNanos(), &timestampNs)) {
+        [self deliver:_lastBuffer timestampNs:timestampNs];
+    }
+}
+
+- (void)setPaused:(BOOL)paused {
+    if (_isPaused == paused) {
         return;
     }
-    RTCVideoFrame *repeated = [[RTCVideoFrame alloc] initWithBuffer:_lastVideoFrame.buffer rotation:RTCVideoRotation_0 timeStampNs:timeStampNs];
-    getScreenCaptureVideoSource(_trackSource)->OnCapturedFrame(repeated);
+    _isPaused = paused;
+    if (paused) {
+        _lastBuffer = nil;
+        _repeater.reset();
+    }
+    std::function<void(bool)> onPause = _onPause;
+    if (onPause) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            onPause(paused);
+        });
+    }
 }
 
 - (void)reportFatalError {
-    [self stop];
-    if (_onFatalError) {
-        _onFatalError();
+    [self stopCapture];
+    _hasFatalError = YES;
+    std::function<void()> onFatalError = _onFatalError;
+    if (onFatalError) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            onFatalError();
+        });
     }
 }
 
+- (void)deliver:(RTC_OBJC_TYPE(RTCCVPixelBuffer) *)buffer timestampNs:(int64_t)timestampNs {
+    _lastBuffer = buffer;
+    RTC_OBJC_TYPE(RTCVideoFrame) *frame = [[RTC_OBJC_TYPE(RTCVideoFrame) alloc] initWithBuffer:buffer rotation:RTCVideoRotation_0 timeStampNs:timestampNs];
+    if (_frameReceived) {
+        _frameReceived(frame);
+    }
+    if (const auto sink = _secondarySink) {
+        webrtc::VideoFrame nativeFrame = webrtc::VideoFrame::Builder()
+            .set_video_frame_buffer(webrtc::make_ref_counted<webrtc::ObjCFrameBuffer>(buffer))
+            .set_rotation(webrtc::kVideoRotation_0)
+            .set_timestamp_us(timestampNs / webrtc::kNumNanosecsPerMicrosec)
+            .build();
+        sink->OnFrame(nativeFrame);
+    }
+}
+
+- (void)reconfigureForContentPixelSize:(CGSize)contentPixelSize {
+    CGSize desired = outputSizeForContent(contentPixelSize, _data.aspectSize);
+    if (_isReconfiguring || (fabs(desired.width - _configuredSize.width) < 8 && fabs(desired.height - _configuredSize.height) < 8)) {
+        return;
+    }
+    SCStream *stream = _stream;
+    if (stream == nil) {
+        return;
+    }
+    _isReconfiguring = YES;
+    SCStreamConfiguration *configuration = [[SCStreamConfiguration alloc] init];
+    configuration.width = (size_t)desired.width;
+    configuration.height = (size_t)desired.height;
+    configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    configuration.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_601_4;
+    configuration.colorSpaceName = kCGColorSpaceSRGB;
+    configuration.minimumFrameInterval = CMTimeMake(1, (int32_t)MAX(1.0, round(_data.fps)));
+    configuration.showsCursor = _data.captureMouse;
+    configuration.queueDepth = 5;
+    __weak ScreenCaptureKitCapturer *weakSelf = self;
+    [stream updateConfiguration:configuration completionHandler:^(NSError *error) {
+        ScreenCaptureKitCapturer *strongSelf = weakSelf;
+        if (strongSelf == nil) {
+            return;
+        }
+        dispatch_async(strongSelf->_queue, ^{
+            if (strongSelf->_stream != stream) {
+                return;
+            }
+            strongSelf->_isReconfiguring = NO;
+            if (error == nil) {
+                strongSelf->_configuredSize = desired;
+            }
+        });
+    }];
+}
+
+- (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer ofType:(SCStreamOutputType)type {
+    if (type != SCStreamOutputTypeScreen || stream != _stream || !_isRunning || !CMSampleBufferIsValid(sampleBuffer)) {
+        return;
+    }
+    CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, false);
+    if (attachments == nullptr || CFArrayGetCount(attachments) == 0) {
+        return;
+    }
+    NSDictionary *info = (__bridge NSDictionary *)CFArrayGetValueAtIndex(attachments, 0);
+    NSNumber *status = info[SCStreamFrameInfoStatus];
+    if (status == nil) {
+        return;
+    }
+    switch ((SCFrameStatus)status.integerValue) {
+        case SCFrameStatusComplete:
+            break;
+        case SCFrameStatusBlank:
+        case SCFrameStatusSuspended:
+            [self setPaused:YES];
+            return;
+        default:
+            return;
+    }
+    CVPixelBufferRef pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer);
+    if (pixelBuffer == nullptr) {
+        return;
+    }
+    TGScreenCaptureTagFrame(pixelBuffer);
+    int bufferWidth = (int)CVPixelBufferGetWidth(pixelBuffer);
+    int bufferHeight = (int)CVPixelBufferGetHeight(pixelBuffer);
+    CGRect contentRect = CGRectMake(0, 0, bufferWidth, bufferHeight);
+    CGFloat scaleFactor = 1.0;
+    CGFloat contentScale = 1.0;
+    CGSize sourcePixelSize = CGSizeMake(bufferWidth, bufferHeight);
+    NSDictionary *rectDictionary = info[SCStreamFrameInfoContentRect];
+    NSNumber *scaleFactorValue = info[SCStreamFrameInfoScaleFactor];
+    NSNumber *contentScaleValue = info[SCStreamFrameInfoContentScale];
+    if (rectDictionary != nil && scaleFactorValue != nil) {
+        CGRect pointRect = CGRectZero;
+        if (CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)rectDictionary, &pointRect)) {
+            scaleFactor = scaleFactorValue.doubleValue;
+            contentRect = CGRectMake(pointRect.origin.x * scaleFactor, pointRect.origin.y * scaleFactor, pointRect.size.width * scaleFactor, pointRect.size.height * scaleFactor);
+        }
+    }
+    if (contentScaleValue != nil && contentScaleValue.doubleValue > 0.0) {
+        contentScale = contentScaleValue.doubleValue;
+    }
+    sourcePixelSize = CGSizeMake(round(contentRect.size.width / contentScale), round(contentRect.size.height / contentScale));
+    int cropX = MAX(0, (int)round(contentRect.origin.x)) & ~1;
+    int cropY = MAX(0, (int)round(contentRect.origin.y)) & ~1;
+    int cropWidth = MIN(bufferWidth - cropX, (int)round(contentRect.size.width));
+    int cropHeight = MIN(bufferHeight - cropY, (int)round(contentRect.size.height));
+    cropWidth -= cropWidth % 4;
+    cropHeight -= cropHeight % 4;
+    if (cropWidth < 4 || cropHeight < 4) {
+        return;
+    }
+    [self reconfigureForContentPixelSize:sourcePixelSize];
+    [self setPaused:NO];
+    RTC_OBJC_TYPE(RTCCVPixelBuffer) *buffer = [[RTC_OBJC_TYPE(RTCCVPixelBuffer) alloc] initWithPixelBuffer:pixelBuffer adaptedWidth:cropWidth adaptedHeight:cropHeight cropWidth:cropWidth cropHeight:cropHeight cropX:cropX cropY:cropY];
+    int64_t timestampNs = webrtc::TimeNanos();
+    [self deliver:buffer timestampNs:timestampNs];
+    _repeater.noteFrameSent(timestampNs, timestampNs);
+}
+
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (self->_stream == stream) {
+    dispatch_async(_queue, ^{
+        if (stream == self->_stream) {
             [self reportFatalError];
         }
     });
 }
 
-- (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer ofType:(SCStreamOutputType)type {
-    if (type != SCStreamOutputTypeScreen || stream != _activeStream || !TGScreenCaptureSampleBufferIsComplete(sampleBuffer)) {
-        return;
-    }
-    CVPixelBufferRef pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer);
-    TGScreenCaptureTagFrame(pixelBuffer);
-    int width = (int)CVPixelBufferGetWidth(pixelBuffer);
-    int height = (int)CVPixelBufferGetHeight(pixelBuffer);
-    TGRTCCVPixelBuffer *rtcPixelBuffer = [[TGRTCCVPixelBuffer alloc] initWithPixelBuffer:pixelBuffer adaptedWidth:width adaptedHeight:height cropWidth:width cropHeight:height cropX:0 cropY:0];
-    int64_t timeStampNs = (int64_t)(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer)) * webrtc::kNumNanosecsPerSec);
-    RTCVideoFrame *videoFrame = [[RTCVideoFrame alloc] initWithBuffer:rtcPixelBuffer rotation:RTCVideoRotation_0 timeStampNs:timeStampNs];
-
-    if (_uncroppedSink) {
-        webrtc::scoped_refptr<webrtc::VideoFrameBuffer> buffer(new webrtc::RefCountedObject<webrtc::ObjCFrameBuffer>(videoFrame.buffer));
-        _uncroppedSink->OnFrame(webrtc::VideoFrame::Builder()
-                                .set_video_frame_buffer(buffer)
-                                .set_rotation(webrtc::kVideoRotation_0)
-                                .set_timestamp_us(timeStampNs / webrtc::kNumNanosecsPerMicrosec)
-                                .build());
-    }
-    getScreenCaptureVideoSource(_trackSource)->OnCapturedFrame(videoFrame);
-    // Kept even when the frame adapter dropped this one: the next repeat then carries the newest picture.
-    _lastVideoFrame = videoFrame;
-    int64_t clockNs = TGScreenCaptureHostClockNs();
-    _repeater.noteFrameSent(clockNs, timeStampNs);
-}
-
 @end
 
-#endif // TARGET_OS_OSX
+#endif

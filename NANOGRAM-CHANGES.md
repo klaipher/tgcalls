@@ -16,7 +16,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Sync: `Package.swift` excludes the directory until the Mac app wires it; the app's build needs WebRTC and RNNoise headers on the include path.
 
 ### macOS platform layer
-- What: ScreenCaptureKit screen sharing (GPU scale and convert, `SCShareableContent` picker), VideoToolbox decoders and
+- What: ScreenCaptureKit screen sharing (upstream 13.4.0's `ScreenCaptureKitCapturer` behind `DesktopSharingCapturer`, with our H28 fixes on top: own app excluded from display shares, sRGB and BT.601 tagging, still-screen repeat at most 10 per second, no stale picture after a pause; our `SCShareableContent` picker), VideoToolbox decoders and
   H.265 encoder recovery (the livestream VideoToolbox decode went with upstream's old livestream player in the 13.5 sync), low-latency VideoToolbox rate control for call video, Metal renderer converts YCbCr with the
   frame's matrix and range (NV12 without a CPU copy), stable 720p30 camera format started off the main thread.
 - Where: `tgcalls/platform/darwin/`, `macos/`, `Package.swift` (SwiftPM package for the Mac app).
@@ -44,7 +44,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Also: the signaling lines of the 1:1 engines (`sendSignalingMessage:` / `processSignalingData:` in InstanceV2Impl, InstanceV2CompatImpl, InstanceV2ReferenceImpl, and the wasm core's `[core]` lines) go through `redactForCallLog` (`tgcalls/CallLogRedaction.h`): IP addresses shortened the way WebRTC's own logs print them (`a.b.c.x`, `h:h:h:x:x:x:x:x`), the ICE password and DTLS fingerprint values removed; candidate type, protocol, port, network id, ufrag and the fingerprint algorithm and role stay. ReflectorPort logs the reflector address with `ToSensitiveString`. Upstream logs the whole signaling JSON (both sides' public and LAN addresses) in every call log. Host test `tests/call_log_redaction/`. Upstream could take it. Sync: a new upstream log site that prints signaling or an address needs the same call; the JSON shape is unchanged, so `tools/parity/p1_diff.py` and `tools/cli/run-negotiation-tests.sh` still parse it.
 
 ### Build against the shared webrtc fork
-- What: macOS builds against `klaipher/webrtc` (submodules/webrtc in the Mac app; libtg_owt.a is still the output name of core-xprojects/webrtc/webrtc/build.sh). The TGCALLS SEAM-less path is selected by `TGCALLS_WEBRTC_WITHOUT_TELEGRAM_SEAMS` in `Package.swift`; the iOS build uses the same fork through Bazel.
+- What: macOS builds against `klaipher/webrtc` (submodules/webrtc in the Mac app; libtg_owt.a is still the output name of core-xprojects/webrtc/webrtc/build.sh). The mac build has the TGCALLS seams like iOS (the seam-less `TGCALLS_WEBRTC_WITHOUT_TELEGRAM_SEAMS` path is gone since the 13.4.0 merge); the iOS build uses the same fork through Bazel.
 - Sync: seams must exist on both sides; see `NANOGRAM-CHANGES.md` in klaipher/webrtc and klaipher/tg_owt.
 
 ### Legacy v1 calls (gone)
@@ -153,3 +153,8 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Sync: when the iOS line or `development` takes them, take upstream's side of these hunks. Check with
   `git diff 55fad0c0 HEAD -- <the files above>`: AudioDeviceHelper.cpp, h265_nalu_rewriter.cc and FakeAudioDeviceModule.h
   are identical, InstanceV2Impl's `VideoSinkImpl` is identical, and every other line shown is one of ours.
+
+### Telegram for macOS 13.4.0 merge (55fad0c0)
+- What: live captions (call audio tap in `macos/Sources/CallAudioTap`), the macOS reference group engine (`GroupInstanceReferenceImpl`, `InstanceV2CompatImpl` built on the Mac), Telegram's ScreenCaptureKit, legacy broadcast removal; `wrapFactory` with the DRED weights argument.
+- Where ours differs: the H28 fixes listed under "macOS platform layer"; Opus weights are built into libopus (the weights blob argument stays nil from the Mac app); 1:1 and group initializers keep our selectors that forward the old defaults.
+- Upstream: yes, all of it. Sync: the Mac app's `CallsMediaIsolation` package must provide the three-argument `wrapFactory`.

@@ -22,18 +22,17 @@ let package = Package(
             exclude: [
                       "CLAUDE.md",
                       "Dockerfile",
+                      "Dockerfile.dockerignore",
                       "docs",
                       "ios",
                       "voice_enhance",
                       "tools",
                       "tgcalls/v2wasm",
                       // 4.0.0 signaling serializers: no callers, and pre-M159 code (int RtpExtension ids).
-                      // Telegram's macos/development-m159 excludes it too; iOS and Android do not compile it.
+                      // Telegram's releases exclude it too; iOS and Android do not compile it.
                       "tgcalls/v2_4_0_0",
-                      "tgcalls/group/GroupInstanceReferenceImpl.cpp",
-                      "tgcalls/v2/InstanceV2CompatImpl.cpp",
-                      // MtProtoDtlsTransport.cpp is built: NativeNetworkingImpl (13.0.0's network_use_mtproto) creates it, and the
-                      // Mac now builds the same klaipher/webrtc M159 fork as iOS, which has the TGCALLS seams it needs.
+                      // GroupInstanceReferenceImpl.cpp and InstanceV2CompatImpl.cpp are built (upstream 13.4.0's macOS reference engine).
+                      // MtProtoDtlsTransport.cpp is built: NativeNetworkingImpl creates it.
                       "LICENSE",
                       "tgcalls/v2/MtProtoDtlsTransportTest.cpp",
                       "tgcalls/v2/SignalingSctpOptionsTest.cpp",
@@ -78,9 +77,7 @@ let package = Package(
                       "tgcalls/platform/darwin/Av1VideoToolboxDecoder.cpp",
                       "tgcalls/platform/darwin/Av1VideoToolboxDecoder.h",
                       "tgcalls/platform/darwin/TGRTCVideoDecoderAV1.mm",
-                      "tgcalls/platform/darwin/TGRTCVideoDecoderAV1.h",
-                      "tgcalls/legacy/InstanceImplLegacy.h",
-                      "tgcalls/legacy/InstanceImplLegacy.cpp"
+                      "tgcalls/platform/darwin/TGRTCVideoDecoderAV1.h"
                      ],
             publicHeadersPath: "macos/PublicHeaders",
             cxxSettings: [
@@ -102,6 +99,7 @@ let package = Package(
                 // WebRTC's opus_inst.h includes libopus by its Chromium path (third_party/opus/src/include/opus.h):
                 // forwarding headers to SharedHeaders/libopus/include/opus/ (GroupOpusDred.cpp, Opus DRED).
                 .headerSearchPath("macos/shims"),
+                .headerSearchPath("SharedHeaders/libopus/webrtc"),
                 .headerSearchPath("SharedHeaders/rnoise"),
                 // macos/Sources/BroadcastMedia (livestream parts): libavcodec/libavformat/libavutil headers,
                 // synced here from core-xprojects/ffmpeg by the app's scripts/configure_frameworks.sh.
@@ -110,9 +108,12 @@ let package = Package(
                 
                 .define("WEBRTC_POSIX", to: "1", nil),
                 .define("WEBRTC_MAC", to: "1", nil),
+                .define("TGCALLS_USE_SCREENCAPTUREKIT", to: "1", nil),
                 //NDEBUG FLAG MUST BE THE SAME AS WEBRTC BUILT OTHERWISE IT WILL CRASH SOMEWHERE , USE _DEBUG FOR DEBUG, NDEBUG FOR RELEASE
                 .define("NDEBUG", to: "1", nil),
                 .define("RTC_ENABLE_VP9", to: "1", nil),
+                .define("RTC_ENABLE_H265", to: "1", nil),
+                .define("WEBRTC_WITHOUT_RUST", to: "1", nil),
                 .define("WEBRTC_USE_BUILTIN_ISAC_FLOAT", to: "", nil),
                 .define("ABSL_ALLOCATOR_NOTHROW", to: "1", nil),
                 .define("BWE_TEST_LOGGING_COMPILE_TIME_ENABLE", to: "0", nil),
@@ -122,9 +123,7 @@ let package = Package(
                 .define("NO_MAIN_THREAD_WRAPPING", to: "", nil),
                 .define("RTC_DISABLE_TRACE_EVENTS", to: "", nil),
                 .define("WEBRTC_APM_DEBUG_DUMP", to: "0", nil),
-                .define("WEBRTC_ARCH_ARM64", to: "", nil),
                 .define("WEBRTC_ENABLE_PROTOBUF", to: "0", nil),
-                .define("WEBRTC_HAS_NEON", to: "", nil),
                 .define("WEBRTC_HAVE_DCSCTP", to: "", nil),
                 .define("WEBRTC_HAVE_SCTP", to: "", nil),
                 .define("WEBRTC_INCLUDE_INTERNAL_AUDIO_DEVICE", to: "", nil),
@@ -133,10 +132,6 @@ let package = Package(
                 .define("WEBRTC_OPUS_SUPPORT_120MS_PTIME", to: "1", nil),
                 .define("WEBRTC_OPUS_VARIABLE_COMPLEXITY", to: "0", nil),
                 .define("WEBRTC_USE_H264", to: "", nil),
-                // desktop-app tg_owt lacks Telegram iOS WebRTC's TGCALLS SEAM patches (mtproto in the
-                // DTLS slot, un-demuxable RTP for GroupInstanceReferenceImpl); the files above that need
-                // them are excluded and InstanceV2ReferenceImpl keeps DTLS-SRTP.
-                .define("TGCALLS_WEBRTC_WITHOUT_TELEGRAM_SEAMS", to: "1", nil),
                 // Opus DRED (group/GroupOpusDred.h), as upstream's Package.swift since Telegram for macOS 13.4.0: the
                 // Mac's libopus has DRED with its weights built in (nanogram-deps shared/opus/opus-options.sh) and the
                 // klaipher/webrtc fork has the TGCALLS and NANOGRAM PATCH: Opus DRED.

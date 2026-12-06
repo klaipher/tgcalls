@@ -3,6 +3,7 @@
 #import "MediaUtils.h"
 #include "BroadcastAudio/BroadcastAudioCore.h"
 #include "BroadcastAudio/BroadcastAudioCoreBridge.h"
+#import "CallAudioTap/CallAudioTap.h"
 #include "AudioFrame.h"
 #include "modules/audio_device/include/audio_device_data_observer.h"
 #include "api/audio/create_audio_device_module.h"
@@ -65,22 +66,51 @@ private:
 
 class PrivateCallCaptionAudioObserver final : public webrtc::AudioDeviceDataObserver {
 public:
-    explicit PrivateCallCaptionAudioObserver(std::shared_ptr<CaptionAudioTap> tap) : _tap(std::move(tap)) {}
+    PrivateCallCaptionAudioObserver(std::shared_ptr<CaptionAudioTap> tap, std::shared_ptr<tgcalls_macos::CallAudioTapSlot> slot, std::shared_ptr<std::atomic<bool>> muted) : _tap(std::move(tap)), _slot(std::move(slot)), _muted(std::move(muted)) {}
 
     void OnCaptureData(const void *samples, size_t frames, size_t bytesPerFrame, size_t channels, uint32_t rate) override {
         if (bytesPerFrame == channels * sizeof(int16_t)) {
             _tap->emit(0, static_cast<const int16_t *>(samples), frames, channels, rate);
+            if (!_muted->load(std::memory_order_relaxed)) {
+                _slot->push(0, static_cast<const int16_t *>(samples), frames, channels, rate);
+            }
         }
     }
 
     void OnRenderData(const void *samples, size_t frames, size_t bytesPerFrame, size_t channels, uint32_t rate) override {
         if (bytesPerFrame == channels * sizeof(int16_t)) {
             _tap->emit(1, static_cast<const int16_t *>(samples), frames, channels, rate);
+            _slot->push(1, static_cast<const int16_t *>(samples), frames, channels, rate);
         }
     }
 
 private:
     std::shared_ptr<CaptionAudioTap> _tap;
+    std::shared_ptr<tgcalls_macos::CallAudioTapSlot> _slot;
+    std::shared_ptr<std::atomic<bool>> _muted;
+};
+
+class GroupCallFrameObserver final : public webrtc::AudioDeviceDataObserver {
+public:
+    GroupCallFrameObserver(std::shared_ptr<broadcast_audio::Core> core, std::shared_ptr<CaptionAudioTap> tap, bool disableAudioInput) : _core(std::move(core)), _tap(std::move(tap)), _disableAudioInput(disableAudioInput) {}
+
+    void OnCaptureData(const void *samples, size_t frames, size_t bytesPerFrame, size_t channels, uint32_t rate) override {
+        if (!_disableAudioInput && bytesPerFrame == channels * sizeof(int16_t)) {
+            _tap->emit(0, static_cast<const int16_t *>(samples), frames, channels, rate);
+        }
+    }
+
+    void OnRenderData(const void *samples, size_t frames, size_t bytesPerFrame, size_t channels, uint32_t rate) override {
+        if (!_core || bytesPerFrame != channels * sizeof(int16_t) || rate % 100 != 0 || frames != rate / 100) {
+            return;
+        }
+        _core->render(const_cast<int16_t *>(static_cast<const int16_t *>(samples)), frames, channels, rate);
+    }
+
+private:
+    std::shared_ptr<broadcast_audio::Core> _core;
+    std::shared_ptr<CaptionAudioTap> _tap;
+    bool _disableAudioInput;
 };
 
 }
@@ -89,6 +119,7 @@ private:
 #import "Instance.h"
 #import "v2/InstanceV2Impl.h"
 #import "v2/InstanceV2ReferenceImpl.h"
+#import "v2/InstanceV2CompatImpl.h"
 #include "StaticThreads.h"
 #include "platform/darwin/TGRTCVideoGeometry.h"
 
@@ -114,9 +145,11 @@ private:
 
 #import "group/GroupInstanceImpl.h"
 #import "group/GroupInstanceCustomImpl.h"
+#import "group/GroupInstanceReferenceImpl.h"
 
 #import "VideoCaptureInterfaceImpl.h"
 
+#include "api/video/i420_buffer.h"
 #include "sdk/objc/native/src/objc_frame_buffer.h"
 #import "components/video_frame_buffer/RTCCVPixelBuffer.h"
 #import "platform/darwin/TGRTCCVPixelBuffer.h"
@@ -774,6 +807,9 @@ tgcalls::VideoCaptureInterfaceObject *GetVideoCaptureAssumingSameThread(tgcalls:
     
     std::unique_ptr<tgcalls::Instance> _tgVoip;
     std::shared_ptr<CaptionAudioTap> _captionAudioTap;
+    std::shared_ptr<tgcalls_macos::CallAudioTapSlot> _captionAudioSlot;
+    std::shared_ptr<std::atomic<bool>> _captionAudioMuted;
+    OngoingCallIncomingAudioPump *_captionAudioPump;
     bool _didStop;
     
     OngoingCallStateWebrtc _state;
@@ -870,6 +906,7 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
     dispatch_once(&onceToken, ^{
         tgcalls::Register<tgcalls::InstanceV2Impl>();
         tgcalls::Register<tgcalls::InstanceV2ReferenceImpl>();
+        tgcalls::Register<tgcalls::InstanceV2CompatImpl>();
     });
 }
 
@@ -893,7 +930,6 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
     return [self initWithVersion:version queue:queue proxy:proxy networkType:networkType dataSaving:dataSaving derivedState:derivedState key:key isOutgoing:isOutgoing connections:connections maxLayer:maxLayer allowP2P:allowP2P allowTCP:allowTCP enableStunMarking:enableStunMarking logPath:logPath statsLogPath:statsLogPath sendSignalingData:sendSignalingData videoCapturer:videoCapturer preferredVideoCodec:preferredVideoCodec inputDeviceId:inputDeviceId outputDeviceId:outputDeviceId customParameters:nil opusDnnWeights:nil];
 }
 
-// Opus DRED in 1:1 calls (upstream 55fad0c0): the call's custom parameters (audio_dred) and libopus's weights blob.
 - (instancetype _Nonnull)initWithVersion:(NSString * _Nonnull)version queue:(id<OngoingCallThreadLocalContextQueueWebrtc> _Nonnull)queue proxy:(VoipProxyServerWebrtc * _Nullable)proxy networkType:(OngoingCallNetworkTypeWebrtc)networkType dataSaving:(OngoingCallDataSavingWebrtc)dataSaving derivedState:(NSData * _Nonnull)derivedState key:(NSData * _Nonnull)key isOutgoing:(bool)isOutgoing connections:(NSArray<OngoingCallConnectionDescriptionWebrtc *> * _Nonnull)connections maxLayer:(int32_t)maxLayer allowP2P:(BOOL)allowP2P allowTCP:(BOOL)allowTCP enableStunMarking:(BOOL)enableStunMarking logPath:(NSString * _Nonnull)logPath statsLogPath:(NSString * _Nonnull)statsLogPath sendSignalingData:(void (^)(NSData * _Nonnull))sendSignalingData videoCapturer:(OngoingCallThreadLocalContextVideoCapturer * _Nullable)videoCapturer preferredVideoCodec:(NSString * _Nullable)preferredVideoCodec inputDeviceId: (NSString * _Nonnull)inputDeviceId outputDeviceId: (NSString * _Nonnull)outputDeviceId customParameters:(NSString * _Nullable)customParameters opusDnnWeights:(NSData * _Nullable)opusDnnWeights {
     self = [super init];
     if (self != nil) {
@@ -1004,6 +1040,8 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
         
         __weak OngoingCallThreadLocalContextWebrtc *weakSelf = self;
         _captionAudioTap = std::make_shared<CaptionAudioTap>();
+        _captionAudioSlot = std::make_shared<tgcalls_macos::CallAudioTapSlot>();
+        _captionAudioMuted = std::make_shared<std::atomic<bool>>(true);
         _tgVoip = tgcalls::Meta::Create([version UTF8String], (tgcalls::Descriptor){
             .version = [version UTF8String],
             .config = config,
@@ -1132,12 +1170,12 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
             // M159 wraps an existing module (the overload taking an audio layer and a task queue factory is gone):
             // the platform's own, made in an environment that borrows the instance's task queue factory. Null (no
             // platform module in the build) falls back to the instance's default.
-            .createAudioDeviceModule = [tap = _captionAudioTap](webrtc::TaskQueueFactory *taskQueueFactory) -> webrtc::scoped_refptr<webrtc::AudioDeviceModule> {
+            .createAudioDeviceModule = [tap = _captionAudioTap, slot = _captionAudioSlot, muted = _captionAudioMuted](webrtc::TaskQueueFactory *taskQueueFactory) -> webrtc::scoped_refptr<webrtc::AudioDeviceModule> {
                 auto platformModule = webrtc::CreateAudioDeviceModule(webrtc::CreateEnvironment(taskQueueFactory), webrtc::AudioDeviceModule::kPlatformDefaultAudio);
                 if (!platformModule) {
                     return nullptr;
                 }
-                return webrtc::CreateAudioDeviceWithDataObserver(platformModule, std::make_unique<PrivateCallCaptionAudioObserver>(tap));
+                return webrtc::CreateAudioDeviceWithDataObserver(platformModule, std::make_unique<PrivateCallCaptionAudioObserver>(tap, slot, muted));
             },
             .opusDnnWeights = opusDnnWeights.length == 0 ? nullptr : std::make_shared<const std::vector<uint8_t>>(
                 static_cast<const uint8_t *>(opusDnnWeights.bytes),
@@ -1183,6 +1221,7 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
 }
 
 - (void)stop:(void (^)(NSString *, int64_t, int64_t, int64_t, int64_t))completion {
+    [_captionAudioPump setHandler:nil];
     if (!_tgVoip) {
         return;
     }
@@ -1289,6 +1328,16 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
     }
 }
 
+- (void)setIncomingAudioHandler:(void (^ _Nullable)(NSArray<OngoingCallIncomingAudio *> * _Nonnull))handler {
+    if (_didStop || !_captionAudioSlot) {
+        return;
+    }
+    if (_captionAudioPump == nil && handler != nil) {
+        _captionAudioPump = [[OngoingCallIncomingAudioPump alloc] initWithSlot:_captionAudioSlot];
+    }
+    [_captionAudioPump setHandler:handler];
+}
+
 - (void)setCaptionAudioSink:(CallCaptionAudioSink)sink {
     if (_captionAudioTap) {
         _captionAudioTap->setSink(sink);
@@ -1296,6 +1345,9 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
 }
 
 - (void)setIsMuted:(bool)isMuted {
+    if (_captionAudioMuted) {
+        _captionAudioMuted->store(isMuted, std::memory_order_relaxed);
+    }
     if (_captionAudioTap) {
         _captionAudioTap->setMuted(isMuted);
     }
@@ -1456,6 +1508,8 @@ private:
 
 @interface GroupCallThreadLocalContext () {
     BroadcastAudioCoreRef _broadcastAudioCore;
+    std::shared_ptr<tgcalls_macos::CallAudioTapSlot> _incomingAudioSlot;
+    OngoingCallIncomingAudioPump *_incomingAudioPump;
     id<OngoingCallThreadLocalContextQueueWebrtc> _queue;
 
     std::unique_ptr<tgcalls::GroupInstanceInterface> _instance;
@@ -1510,10 +1564,9 @@ audioDevice:(SharedCallAudioDevice * _Nullable)audioDevice
 isConference:(bool)isConference
 isActiveByDefault:(bool)isActiveByDefault
 encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt {
-    return [self initWithQueue:queue networkStateUpdated:networkStateUpdated audioLevelsUpdated:audioLevelsUpdated activityUpdated:activityUpdated inputDeviceId:inputDeviceId outputDeviceId:outputDeviceId videoCapturer:videoCapturer requestMediaChannelDescriptions:requestMediaChannelDescriptions outgoingAudioBitrateKbit:outgoingAudioBitrateKbit dredFixedPacketLossPercent:0 dredReceiveEnabled:false opusDnnWeights:nil videoContentType:videoContentType enableNoiseSuppression:enableNoiseSuppression disableAudioInput:disableAudioInput prioritizeVP8:prioritizeVP8 logPath:logPath statsLogPath:statsLogPath audioDevice:audioDevice isConference:isConference isActiveByDefault:isActiveByDefault encryptDecrypt:encryptDecrypt];
+    return [self initWithQueue:queue networkStateUpdated:networkStateUpdated audioLevelsUpdated:audioLevelsUpdated activityUpdated:activityUpdated inputDeviceId:inputDeviceId outputDeviceId:outputDeviceId videoCapturer:videoCapturer requestMediaChannelDescriptions:requestMediaChannelDescriptions outgoingAudioBitrateKbit:outgoingAudioBitrateKbit dredFixedPacketLossPercent:0 dredReceiveEnabled:false opusDnnWeights:nil videoContentType:videoContentType enableNoiseSuppression:enableNoiseSuppression disableAudioInput:disableAudioInput prioritizeVP8:prioritizeVP8 logPath:logPath statsLogPath:statsLogPath audioDevice:audioDevice isConference:isConference isActiveByDefault:isActiveByDefault encryptDecrypt:encryptDecrypt useReferenceImpl:false];
 }
 
-// Opus DRED in group calls (upstream 55fad0c0, without useReferenceImpl: the Mac runs the custom engine only).
 - (instancetype _Nonnull)initWithQueue:(id<OngoingCallThreadLocalContextQueueWebrtc> _Nonnull)queue
     networkStateUpdated:(void (^ _Nonnull)(GroupCallNetworkState))networkStateUpdated
     audioLevelsUpdated:(void (^ _Nonnull)(NSArray<NSNumber *> * _Nonnull))audioLevelsUpdated
@@ -1535,7 +1588,8 @@ statsLogPath:(NSString * _Nonnull)statsLogPath
 audioDevice:(SharedCallAudioDevice * _Nullable)audioDevice
 isConference:(bool)isConference
 isActiveByDefault:(bool)isActiveByDefault
-encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt {
+encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt
+useReferenceImpl:(bool)useReferenceImpl {
     self = [super init];
     if (self != nil) {
         _queue = queue;
@@ -1624,7 +1678,9 @@ encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, boo
         __weak GroupCallThreadLocalContext *weakSelf = self;
         _broadcastAudioCore = BroadcastAudioCoreCreate();
         _captionAudioTap = std::make_shared<CaptionAudioTap>();
-        _instance.reset(new tgcalls::GroupInstanceCustomImpl((tgcalls::GroupInstanceDescriptor){
+        _incomingAudioSlot = std::make_shared<tgcalls_macos::CallAudioTapSlot>();
+        std::shared_ptr<tgcalls_macos::CallAudioTapSlot> incomingAudioSlot = _incomingAudioSlot;
+        tgcalls::GroupInstanceDescriptor descriptor = (tgcalls::GroupInstanceDescriptor){
             .threads = tgcalls::StaticThreads::getThreads(),
             .config = config,
             .statsLogPath = statsLogPathValue,
@@ -1663,7 +1719,8 @@ encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, boo
                 }
                 audioLevelsUpdated(result);
             },
-            .onAudioFrame = [tap = _captionAudioTap](uint32_t ssrc, const tgcalls::AudioFrame &frame) {
+            .onAudioFrame = [tap = _captionAudioTap, incomingAudioSlot](uint32_t ssrc, tgcalls::AudioFrame const &frame) {
+                incomingAudioSlot->push(ssrc, frame.audio_samples, frame.num_samples, frame.num_channels, frame.samples_per_sec);
                 if (frame.bytes_per_sample == sizeof(int16_t)) {
                     tap->emit(ssrc, frame.audio_samples, frame.num_samples, frame.num_channels, frame.samples_per_sec);
                 }
@@ -1724,6 +1781,13 @@ encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, boo
                 return std::make_shared<RequestMediaChannelDescriptionTaskImpl>(task);
             },
             .minOutgoingVideoBitrateKbit = minOutgoingVideoBitrateKbit,
+            .createAudioDeviceModule = _videoContentType == tgcalls::VideoContentType::Screencast ? std::function<webrtc::scoped_refptr<webrtc::AudioDeviceModule>(webrtc::TaskQueueFactory *)>() : [useReferenceImpl, core = BroadcastAudioCoreShared(_broadcastAudioCore), tap = _captionAudioTap, disableAudioInput](webrtc::TaskQueueFactory *taskQueueFactory) -> webrtc::scoped_refptr<webrtc::AudioDeviceModule> {
+                auto platformModule = webrtc::CreateAudioDeviceModule(webrtc::CreateEnvironment(taskQueueFactory), webrtc::AudioDeviceModule::kPlatformDefaultAudio);
+                if (!platformModule || !useReferenceImpl) {
+                    return platformModule;
+                }
+                return webrtc::CreateAudioDeviceWithDataObserver(platformModule, std::make_unique<GroupCallFrameObserver>(core, tap, disableAudioInput));
+            },
 //            .createAudioDeviceModule = [weakSelf, queue, disableAudioInput, enableSystemMute, audioDeviceModule, onMutedSpeechActivityDetected = _onMutedSpeechActivityDetected](webrtc::TaskQueueFactory *taskQueueFactory) -> webrtc::scoped_refptr<webrtc::AudioDeviceModule> {
 //                if (audioDeviceModule) {
 //                    return audioDeviceModule->getSyncAssumingSameThread()->audioDeviceModule();
@@ -1766,19 +1830,15 @@ encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, boo
                     tap->emit(0, samples, count, channels, rate);
                 }
             }
-        }));
+        };
+        if (useReferenceImpl) {
+            _instance.reset(new tgcalls::GroupInstanceReferenceImpl(std::move(descriptor)));
+        } else {
+            _instance.reset(new tgcalls::GroupInstanceCustomImpl(std::move(descriptor)));
+        }
     }
     return self;
 }
-- (void)stop {
-    if (_instance) {
-        _instance->stop({
-            
-        });
-        _instance.reset();
-    }
-}
-
 - (void)setConnectionMode:(OngoingCallConnectionMode)connectionMode {
     if (_instance) {
         tgcalls::GroupConnectionMode mappedConnectionMode;
@@ -1962,16 +2022,12 @@ encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, boo
     }
 }
 
-- (void)makeIncomingVideoViewWithEndpointId:(NSString * _Nonnull)endpointId requestClone:(bool)requestClone completion:(void (^_Nonnull)(UIView<OngoingCallThreadLocalContextWebrtcVideoView> * _Nullable, UIView<OngoingCallThreadLocalContextWebrtcVideoView> * _Nullable))completion {
+- (void)makeIncomingVideoViewWithEndpointId:(NSString * _Nonnull)endpointId requestClone:(bool)requestClone completion:(void (^_Nonnull)(UIView<OngoingCallThreadLocalContextWebrtcVideoView> * _Nullable, UIView<OngoingCallThreadLocalContextWebrtcVideoView> * _Nullable, void (^ _Nullable)(BroadcastVideoFrame)))completion {
     if (_instance) {
         __weak GroupCallThreadLocalContext *weakSelf = self;
         id<OngoingCallThreadLocalContextQueueWebrtc> queue = _queue;
         dispatch_async(dispatch_get_main_queue(), ^{
-            BOOL useSampleBuffer = NO;
-#ifdef WEBRTC_IOS
-            useSampleBuffer = YES;
-#endif
-            if (useSampleBuffer) {
+            if (![VideoMetalView isSupported]) {
                 VideoSampleBufferView *remoteRenderer = [[VideoSampleBufferView alloc] initWithFrame:CGRectZero];
                 remoteRenderer.videoContentMode = UIViewContentModeScaleAspectFill;
 
@@ -1981,19 +2037,41 @@ encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, boo
                 if (requestClone) {
                     cloneRenderer = [[VideoSampleBufferView alloc] initWithFrame:CGRectZero];
                     cloneRenderer.videoContentMode = UIViewContentModeScaleAspectFill;
-#ifdef WEBRTC_IOS
-                    [remoteRenderer setCloneTarget:cloneRenderer];
-#endif
                 }
+                const auto cloneSink = cloneRenderer ? [cloneRenderer getSink] : nullptr;
 
                 [queue dispatch:^{
                     __strong GroupCallThreadLocalContext *strongSelf = weakSelf;
                     if (strongSelf && strongSelf->_instance) {
                         strongSelf->_instance->addIncomingVideoOutput(endpointId.UTF8String, sink);
+                        if (cloneSink) {
+                            strongSelf->_instance->addIncomingVideoOutput(endpointId.UTF8String, cloneSink);
+                        }
                     }
                 }];
 
-                completion(remoteRenderer, cloneRenderer);
+                completion(remoteRenderer, cloneRenderer, ^(BroadcastVideoFrame frame) {
+                    webrtc::scoped_refptr<webrtc::VideoFrameBuffer> buffer;
+                    if (frame.pixelBuffer) {
+                        buffer = webrtc::make_ref_counted<webrtc::ObjCFrameBuffer>([[RTCCVPixelBuffer alloc] initWithPixelBuffer:frame.pixelBuffer]);
+                    } else if (frame.y && frame.u && frame.v && frame.width > 0 && frame.height > 0) {
+                        buffer = webrtc::I420Buffer::Copy(frame.width, frame.height, frame.y, frame.strideY, frame.u, frame.strideU, frame.v, frame.strideV);
+                    }
+                    if (!buffer) {
+                        return;
+                    }
+                    const auto rotation = frame.rotation == 90 || frame.rotation == 180 || frame.rotation == 270
+                        ? static_cast<webrtc::VideoRotation>(frame.rotation)
+                        : webrtc::kVideoRotation_0;
+                    auto videoFrame = webrtc::VideoFrame::Builder()
+                        .set_video_frame_buffer(std::move(buffer))
+                        .set_rotation(rotation)
+                        .build();
+                    sink->OnFrame(videoFrame);
+                    if (cloneSink) {
+                        cloneSink->OnFrame(videoFrame);
+                    }
+                });
             } else {
                 VideoMetalView *remoteRenderer = [[VideoMetalView alloc] initWithFrame:CGRectZero];
 #ifdef WEBRTC_IOS
@@ -2025,7 +2103,7 @@ encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, boo
                     }
                 }];
                 
-                completion(remoteRenderer, cloneRenderer);
+                completion(remoteRenderer, cloneRenderer, nil);
             }
         });
     }
@@ -2080,10 +2158,31 @@ encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, boo
     }
 }
 
+- (void)setIncomingAudioHandler:(void (^ _Nullable)(NSArray<OngoingCallIncomingAudio *> * _Nonnull))handler {
+    if (!_instance) {
+        return;
+    }
+    if (_incomingAudioPump == nil && handler != nil) {
+        _incomingAudioPump = [[OngoingCallIncomingAudioPump alloc] initWithSlot:_incomingAudioSlot];
+    }
+    [_incomingAudioPump setHandler:handler];
+}
+
 - (void)setTone:(CallAudioTone * _Nullable)tone {
 }
 
 - (void)stop:(void (^ _Nullable __strong)())completion {
+    auto instance = std::move(_instance);
+    _incomingAudioPump = nil;
+    if (instance) {
+        instance->stop([completion] {
+            if (completion) {
+                completion();
+            }
+        });
+    } else if (completion) {
+        completion();
+    }
 }
 
 - (void)setManualAudioSessionIsActive:(bool)isAudioSessionActive {

@@ -564,6 +564,10 @@ public:
         , _disableAudioInput(descriptor.disableAudioInput)
         , _enableSystemMute(descriptor.ios_enableSystemMute)
         , _videoContentType(descriptor.videoContentType)
+#if defined(WEBRTC_MAC) && !defined(WEBRTC_IOS)
+        , _initialInputDeviceId(std::move(descriptor.initialInputDeviceId))
+        , _currentOutputDeviceId(descriptor.initialOutputDeviceId.empty() ? std::string("default") : std::move(descriptor.initialOutputDeviceId))
+#endif
         , _iosInAppScreencast(descriptor.iosInAppScreencast && descriptor.videoContentType != VideoContentType::None)
         , _allowAv1ScreencastSending(descriptor.allowAv1ScreencastSending)
         , _av1ScreencastLayers(descriptor.av1ScreencastLayers)
@@ -738,7 +742,7 @@ public:
         deps.audio_decoder_factory = CreateGroupAudioDecoderFactory(_opusDnnWeights, false);
 #if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")
         const bool sandboxAudio = calls::audio::enabled();
-        deps.audio_decoder_factory = calls::audio::wrapFactory(deps.audio_decoder_factory, sandboxAudio);
+        deps.audio_decoder_factory = calls::audio::wrapFactory(deps.audio_decoder_factory, sandboxAudio, _opusDnnWeights);
         if (sandboxAudio) deps.audio_mixer = calls::audio::makeMixer();
 #endif
 
@@ -786,13 +790,26 @@ public:
             return;
         }
 
-#ifdef WEBRTC_ANDROID
-        // Android hosts render the group broadcast over the call's playout (an ADM data observer), so playout must
+#if defined(WEBRTC_ANDROID) || defined(WEBRTC_WIN)
+        // Android and Windows hosts render the group broadcast over the call's playout (an ADM data observer), so playout must
         // run before any RTP audio arrives, as CustomImpl starts it (setAudioOutputDevice at start). WebRTC itself
         // starts playout only with a receive stream.
         if (_audioDeviceModule && _videoContentType != VideoContentType::Screencast) {
             _threads->getWorkerThread()->BlockingCall([adm = _audioDeviceModule]() {
                 SetAudioOutputDeviceById(adm.get(), "default");
+            });
+        }
+#endif
+#if defined(WEBRTC_MAC) && !defined(WEBRTC_IOS)
+        // macOS renders the group broadcast over the call's playout too (the bridge's data observer), and CustomImpl
+        // applies the initial devices at start: do both here.
+        if (_audioDeviceModule && _videoContentType != VideoContentType::Screencast) {
+            _threads->getWorkerThread()->BlockingCall([adm = _audioDeviceModule, input = _initialInputDeviceId, output = _currentOutputDeviceId]() {
+                if (!input.empty()) {
+                    SetAudioInputDeviceById(adm.get(), input);
+                }
+                SetAudioOutputDeviceById(adm.get(), output);
+                RTC_LOG(LS_INFO) << "GroupRef: audio devices at start: input '" << input << "', output '" << output << "', playout " << (adm->Playing() ? "started" : "not started");
             });
         }
 #endif
@@ -1248,6 +1265,7 @@ public:
                 }
                 auto strong = weak.lock();
                 if (!strong) return;
+                strong->ensurePlayout("remote description");
                 strong->_threads->getMediaThread()->PostTask([weak]() {
                     if (auto s = weak.lock()) {
                         s->addRemoteIceCandidates();
@@ -1738,7 +1756,28 @@ public:
     }
 
     void setConnectionMode(GroupConnectionMode mode) {
-        // No-op: PeerConnection manages its own connection state.
+        ensurePlayout("connection mode");
+    }
+
+    // WebRTC stops playout when the last receive stream goes away (AudioState::RemoveReceivingStream), and macOS
+    // renders the broadcast core over that playout, so a call whose streams ended (or that became a broadcast
+    // listener) would stay silent until a device switch. Restart it after every remote description and mode change.
+    void ensurePlayout(const char *reason) {
+#if defined(WEBRTC_MAC) && !defined(WEBRTC_IOS)
+        if (!_audioDeviceModule || _videoContentType == VideoContentType::Screencast) {
+            return;
+        }
+        _threads->getWorkerThread()->PostTask([weak = std::weak_ptr<GroupInstanceReferenceInternal>(shared_from_this()), adm = _audioDeviceModule, output = _currentOutputDeviceId, reason]() {
+            if (!weak.lock() || adm->Playing()) {
+                return;
+            }
+            if (!adm->PlayoutIsInitialized()) {
+                adm->InitPlayout();
+            }
+            adm->StartPlayout();
+            RTC_LOG(LS_INFO) << "GroupRef: playout restarted (" << reason << "): output '" << output << "', playout " << (adm->Playing() ? "started" : "not started");
+        });
+#endif
     }
 
     void setIsMuted(bool isMuted) {
@@ -1998,8 +2037,29 @@ public:
         }, webrtc::TimeDelta::Millis(1000));
     }
 
-    void setAudioOutputDevice(std::string) {}
-    void setAudioInputDevice(std::string) {}
+    void setAudioOutputDevice(const std::string &id) {
+#if defined(WEBRTC_MAC) && !defined(WEBRTC_IOS)
+        _currentOutputDeviceId = id;
+#endif
+#ifndef WEBRTC_IOS
+        _threads->getWorkerThread()->BlockingCall([&] {
+            if (_audioDeviceModule) {
+                SetAudioOutputDeviceById(_audioDeviceModule.get(), id);
+            }
+        });
+#endif // WEBRTC_IOS
+    }
+
+    void setAudioInputDevice(const std::string &id) {
+#ifndef WEBRTC_IOS
+        _threads->getWorkerThread()->BlockingCall([&] {
+            if (_audioDeviceModule) {
+                SetAudioInputDeviceById(_audioDeviceModule.get(), id);
+            }
+        });
+#endif // WEBRTC_IOS
+    }
+
     void addExternalAudioSamples(std::vector<uint8_t> &&samples) {
         if (_externalAudioRecorder) {
             appendGroupExternalAudioSamples(_externalAudioSamples, _externalAudioSamplesMutex, samples);
@@ -2603,6 +2663,7 @@ private:
                 }
                 auto strong = weak.lock();
                 if (!strong) return;
+                strong->ensurePlayout("renegotiation");
                 strong->_threads->getMediaThread()->PostTask([weak]() {
                     if (auto s = weak.lock()) {
                         s->onRenegotiationComplete();
@@ -3023,6 +3084,10 @@ private:
 
     // Video configuration from descriptor.
     VideoContentType _videoContentType = VideoContentType::None;
+#if defined(WEBRTC_MAC) && !defined(WEBRTC_IOS)
+    std::string _initialInputDeviceId;
+    std::string _currentOutputDeviceId;
+#endif
     // See GroupInstanceDescriptor::iosInAppScreencast. On this engine also a main connection
     // (Generic) whose camera video is the screen (the app's debug "screen share as camera").
     bool _iosInAppScreencast = false;
@@ -3246,8 +3311,16 @@ void GroupInstanceReferenceImpl::setVideoSource(std::function<webrtc::scoped_ref
         unwrapped->setVideoSource(std::move(getVideoSource));
     });
 }
-void GroupInstanceReferenceImpl::setAudioOutputDevice(std::string) {}
-void GroupInstanceReferenceImpl::setAudioInputDevice(std::string) {}
+void GroupInstanceReferenceImpl::setAudioOutputDevice(std::string id) {
+    _internal->perform([id = std::move(id)](GroupInstanceReferenceInternal *unwrapped) {
+        unwrapped->setAudioOutputDevice(id);
+    });
+}
+void GroupInstanceReferenceImpl::setAudioInputDevice(std::string id) {
+    _internal->perform([id = std::move(id)](GroupInstanceReferenceInternal *unwrapped) {
+        unwrapped->setAudioInputDevice(id);
+    });
+}
 void GroupInstanceReferenceImpl::addExternalAudioSamples(std::vector<uint8_t> &&samples) {
     // A screencast's app audio (the in-app share's screen audio), recorded by its FakeAudioDeviceModule.
     _internal->perform([samples = std::move(samples)](GroupInstanceReferenceInternal *unwrapped) mutable {

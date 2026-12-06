@@ -229,6 +229,14 @@ typedef NS_ENUM(int32_t, OngoingCallDataSavingWebrtc) {
 
 typedef void (^CallCaptionAudioSink)(uint32_t ssrc, NSData * _Nonnull monoFloatPCM);
 
+@interface OngoingCallIncomingAudio : NSObject
+
+@property (nonatomic, readonly) uint32_t ssrc;
+@property (nonatomic, readonly) int32_t sampleRate;
+@property (nonatomic, strong, readonly) NSData * _Nonnull samples;
+
+@end
+
 @interface OngoingCallThreadLocalContextWebrtc : NSObject
 
 + (void)setupLoggingFunction:(void (* _Nullable)(NSString * _Nullable))loggingFunction;
@@ -258,6 +266,7 @@ typedef void (^CallCaptionAudioSink)(uint32_t ssrc, NSData * _Nonnull monoFloatP
 - (NSString * _Nullable)version;
 - (NSData * _Nonnull)getDerivedState;
 
+- (void)setIncomingAudioHandler:(void (^ _Nullable)(NSArray<OngoingCallIncomingAudio *> * _Nonnull))handler;
 - (void)setIsMuted:(bool)isMuted;
 - (void)setIsLowBatteryLevel:(bool)isLowBatteryLevel;
 - (void)setNetworkType:(OngoingCallNetworkTypeWebrtc)networkType;
@@ -391,8 +400,8 @@ typedef NS_ENUM(int32_t, OngoingGroupCallRequestedVideoQuality) {
     isActiveByDefault:(bool)isActiveByDefault
     encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt;
 
-/// Opus DRED in group calls (tgcalls group/GroupOpusDred.h; upstream 55fad0c0's selector without `useReferenceImpl`,
-/// the Mac runs the custom engine only): GroupInstanceDescriptor::dredFixedPacketLossPercent (> 0 sends DRED at that
+/// Opus DRED in group calls (tgcalls group/GroupOpusDred.h; upstream 55fad0c0's selector; `useReferenceImpl` below picks
+/// the macOS reference group engine (GroupInstanceReferenceImpl), off by default): GroupInstanceDescriptor::dredFixedPacketLossPercent (> 0 sends DRED at that
 /// fixed loss figure, 40 kbit/s, no in-band FEC), dredReceiveEnabled (rebuild lost audio from incoming DRED) and
 /// opusDnnWeights (libopus's weights blob, which Nanogram's libopus does not need: its weights are built in). The
 /// selector above passes 0, false and nil.
@@ -417,7 +426,8 @@ typedef NS_ENUM(int32_t, OngoingGroupCallRequestedVideoQuality) {
     audioDevice:(SharedCallAudioDevice * _Nullable)audioDevice
     isConference:(bool)isConference
     isActiveByDefault:(bool)isActiveByDefault
-    encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt;
+    encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt
+    useReferenceImpl:(bool)useReferenceImpl;
 
 - (void)stop:(void (^ _Nullable)())completion;
 
@@ -441,12 +451,14 @@ typedef NS_ENUM(int32_t, OngoingGroupCallRequestedVideoQuality) {
 
 - (void)switchAudioOutput:(NSString * _Nonnull)deviceId;
 - (void)switchAudioInput:(NSString * _Nonnull)deviceId;
-- (void)makeIncomingVideoViewWithEndpointId:(NSString * _Nonnull)endpointId requestClone:(bool)requestClone completion:(void (^_Nonnull)(UIView<OngoingCallThreadLocalContextWebrtcVideoView> * _Nullable, UIView<OngoingCallThreadLocalContextWebrtcVideoView> * _Nullable))completion;
+- (void)makeIncomingVideoViewWithEndpointId:(NSString * _Nonnull)endpointId requestClone:(bool)requestClone completion:(void (^_Nonnull)(UIView<OngoingCallThreadLocalContextWebrtcVideoView> * _Nullable, UIView<OngoingCallThreadLocalContextWebrtcVideoView> * _Nullable, void (^ _Nullable)(BroadcastVideoFrame)))completion;
 - (GroupCallDisposable * _Nonnull)addVideoOutputWithEndpointId:(NSString * _Nonnull)endpointId sink:(void (^_Nonnull)(CallVideoFrameData * _Nonnull))sink;
 
 - (void)addExternalAudioData:(NSData * _Nonnull)data;
 
 - (void)getStats:(void (^ _Nonnull)(OngoingGroupCallStats * _Nonnull))completion;
+
+- (void)setIncomingAudioHandler:(void (^ _Nullable)(NSArray<OngoingCallIncomingAudio *> * _Nonnull))handler;
 
 @end
 
