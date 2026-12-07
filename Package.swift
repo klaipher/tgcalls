@@ -28,11 +28,7 @@ let package = Package(
                       "voice_enhance",
                       "tools",
                       "tgcalls/v2wasm",
-                      // 4.0.0 signaling serializers: no callers, and pre-M159 code (int RtpExtension ids).
-                      // Telegram's releases exclude it too; iOS and Android do not compile it.
                       "tgcalls/v2_4_0_0",
-                      // GroupInstanceReferenceImpl.cpp and InstanceV2CompatImpl.cpp are built (upstream 13.4.0's macOS reference engine).
-                      // MtProtoDtlsTransport.cpp is built: NativeNetworkingImpl creates it.
                       "LICENSE",
                       "tgcalls/v2/MtProtoDtlsTransportTest.cpp",
                       "tgcalls/v2/SignalingSctpOptionsTest.cpp",
@@ -96,13 +92,9 @@ let package = Package(
                 .headerSearchPath("SharedHeaders/webrtc/sdk/objc/components/renderer/opengl"),
                 .headerSearchPath("SharedHeaders/openssl/include"),
                 .headerSearchPath("SharedHeaders/libopus/include"),
-                // WebRTC's opus_inst.h includes libopus by its Chromium path (third_party/opus/src/include/opus.h):
-                // forwarding headers to SharedHeaders/libopus/include/opus/ (GroupOpusDred.cpp, Opus DRED).
                 .headerSearchPath("macos/shims"),
                 .headerSearchPath("SharedHeaders/libopus/webrtc"),
                 .headerSearchPath("SharedHeaders/rnoise"),
-                // macos/Sources/BroadcastMedia (livestream parts): libavcodec/libavformat/libavutil headers,
-                // synced here from core-xprojects/ffmpeg by the app's scripts/configure_frameworks.sh.
                 .headerSearchPath("SharedHeaders/ffmpeg/include"),
 
                 
@@ -132,9 +124,6 @@ let package = Package(
                 .define("WEBRTC_OPUS_SUPPORT_120MS_PTIME", to: "1", nil),
                 .define("WEBRTC_OPUS_VARIABLE_COMPLEXITY", to: "0", nil),
                 .define("WEBRTC_USE_H264", to: "", nil),
-                // Opus DRED (group/GroupOpusDred.h), as upstream's Package.swift since Telegram for macOS 13.4.0: the
-                // Mac's libopus has DRED with its weights built in (nanogram-deps shared/opus/opus-options.sh) and the
-                // klaipher/webrtc fork has the TGCALLS and NANOGRAM PATCH: Opus DRED.
                 .define("TGCALLS_ENABLE_OPUS_DRED", to: "1", nil),
 
             ],

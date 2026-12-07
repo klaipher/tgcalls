@@ -7,6 +7,19 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- 2026-12-07, owner rule "always take upstream": the screen-share picker is upstream 55fad0c0's.
+  `DesktopCaptureSourceViewMac.mm` is byte-identical to upstream (webrtc's `DesktopCaptureSourceManager` lists displays
+  and windows; tiles and the large preview come from its capturers). Removed: `ScreenCaptureKitSources.{h,mm}` (the
+  H28 `SCShareableContent` listing with its 1 s cache, `SCScreenshotManager` tiles, the 24 fps `SCStream` preview) and
+  the helpers only they used (`TGScreenCaptureListedWindows`, `TGScreenCaptureFillSize`, the thumbnail and preview
+  configurations, `TGScreenCaptureWindowCandidate`/`ListedSource`), with their tests. Ported onto upstream's picker:
+  nothing, because every H28 picker fix was specific to the `SCShareableContent` path (the main thread never waiting for
+  it, webrtc's window rules reapplied to it). Sharing is unchanged: the picker's ids are the same CGWindowID and
+  CGDirectDisplayID that `ScreenCaptureKitCapturer` takes. Tiles come from the legacy capture path again. Our H28
+  capturer fixes stay (capturer, not picker).
+- 2026-12-07: records brought in line with the 13.4.0 merge: `NANOGRAM-CHANGES.md` (base, 14.0.0 on the Mac,
+  three-argument `wrapFactory`, group initializer, crash fixes merged); `Package.swift` code comments removed (the Mac
+  Swift rule), upstream's three kept.
 - Merge of Telegram for macOS 13.4.0's tgcalls pin 55fad0c0 (branch `loom/beta-sync-2026-11-27`) into `nanogram`, owner
   rule "always take upstream": conflicts resolved with upstream's code, our changes ported on top. Merge base acbf59f.
   - Taken: live captions (e149fd8, 582a3c1, 26a4b92, cbf5b21: `macos/Sources/CallAudioTap`, the bridge's incoming-audio
@@ -23,8 +36,12 @@ moved under their date when the app repositories pin them.
     without a matrix attachment gets the BT.601 tag (`TGScreenCaptureTagFrame`, Q5); a still screen is repeated at most
     10 times a second by `StillScreenRepeater` (upstream repeated at about 1.5 frame intervals); a pause or a restart
     forgets the last picture, so a resumed capture never repeats the picture from before the pause (eb170af's rule).
-    The picker (`ScreenCaptureKitSources`, `DesktopCaptureSourceViewMac`) is ours and unchanged. The defaults key
+    The picker is upstream's again (see the 2026-12-07 entry above). The defaults key
     `tgcalls.useLegacyScreenCapture` still switches ScreenCaptureKit off, next to upstream's `TGCallsDisableScreenCaptureKit`.
+  - Mac bridge API (breaks callers): `makeIncomingVideoViewWithEndpointId:requestClone:completion:`'s completion gains a
+    third argument (BroadcastVideoFrame callback); new `OngoingCallIncomingAudio` and `setIncomingAudioHandler:` (1:1 and
+    group); the group initializer takes `useReferenceImpl:`. The Mac's
+    `TelegramVoip/Sources/macOS/GroupCallContext.swift` must move with the pin.
   - MtProto DTLS seam: `TGCALLS_WEBRTC_WITHOUT_TELEGRAM_SEAMS` and its fallback are removed (upstream builds the seam
     on macOS too); the Mac builds the same klaipher/webrtc fork as iOS, which has the seams.
   - `calls::audio::wrapFactory` takes upstream's third argument (the DRED weights) in `GroupInstanceCustomImpl`,

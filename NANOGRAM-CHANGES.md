@@ -1,7 +1,6 @@
 # How this tgcalls differs from Telegram's
 
-Upstream: https://github.com/TelegramMessenger/tgcalls. Base: upstream 9437d612 (the pin of Telegram-iOS
-release-13.5, merged on branch `sync-13.5`; see "Sync with Telegram 13.5" below). Needs WebRTC M159. Ours: branch `nanogram-shared` (35 commits, 94 files, +4093/-718 at 2026-11-05). One
+Upstream: https://github.com/TelegramMessenger/tgcalls. Base: upstream 9437d612 (Telegram-iOS 13.5) and 55fad0c0 (Telegram for macOS 13.4.0, merged b1a11534; 13.5 merged on branch `sync-13.5`; see "Sync with Telegram 13.5" below). Needs WebRTC M159. Ours: branch `nanogram-shared` (35 commits, 94 files, +4093/-718 at 2026-11-05). One
 implementation for iOS and macOS: the former `nanogram-mac` branch is merged into it (ee0216b). History of changes:
 [CHANGELOG.md](CHANGELOG.md). Format: docs/fork-records.md in klaipher/nanogram.
 
@@ -16,7 +15,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Sync: `Package.swift` excludes the directory until the Mac app wires it; the app's build needs WebRTC and RNNoise headers on the include path.
 
 ### macOS platform layer
-- What: ScreenCaptureKit screen sharing (upstream 13.4.0's `ScreenCaptureKitCapturer` behind `DesktopSharingCapturer`, with our H28 fixes on top: own app excluded from display shares, sRGB and BT.601 tagging, still-screen repeat at most 10 per second, no stale picture after a pause; our `SCShareableContent` picker), VideoToolbox decoders and
+- What: ScreenCaptureKit screen sharing (upstream 13.4.0's `ScreenCaptureKitCapturer` behind `DesktopSharingCapturer`, with our H28 fixes on top: own app excluded from display shares, sRGB and BT.601 tagging, still-screen repeat at most 10 per second, no stale picture after a pause), VideoToolbox decoders and
   H.265 encoder recovery (the livestream VideoToolbox decode went with upstream's old livestream player in the 13.5 sync), low-latency VideoToolbox rate control for call video, Metal renderer converts YCbCr with the
   frame's matrix and range (NV12 without a CPU copy), stable 720p30 camera format started off the main thread.
 - Where: `tgcalls/platform/darwin/`, `macos/`, `Package.swift` (SwiftPM package for the Mac app).
@@ -59,7 +58,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - `tgcalls/ScreenSharePolicy.h` (host test `tests/screen_share_policy`, Bazel `screen_share_policy_test`): version to screen mode. `macos/Sources/OngoingCallThreadLocalContext.mm` passes `isScreenCapture` for `desktop_capturer_` ids in `Create` and `switchToDevice`.
 - Since the 13.5 sync upstream sends a screen capture on 10/11 (and 14) itself, but on iOS only (`kIosPrivateCallScreencast`, `group/ScreencastSendParameters.h`); ours sends it on every platform: iOS with upstream's encoding, others with the settings below. `ScreenSharePolicy.h` maps 2.7.7/5.0.0 to `NotSupported` (legacy engine gone).
 - `InstanceV2ReferenceImpl::setVideoCapture` (10.0.0/11.0.0): a screen capture used to fall into an empty branch and nothing was sent. It now uses the single video transceiver with content hint `kDetailed` (sets `is_screencast`), `MAINTAIN_RESOLUTION` and a 2 Mbps ceiling (camera: 1200 Kibit/s, `1200 * 1024` bps, as before).
-- `InstanceV2Impl` (7/8/9/12/13) keeps its separate screencast channel; the peer treats any incoming video content as its incoming video, so it shows the screen. 14.0.0 (CompatImpl) still drops screen captures and 18/19 are untouched: not registered on the Mac; iOS behaves as before.
+- `InstanceV2Impl` (7/8/9/12/13) keeps its separate screencast channel; the peer treats any incoming video content as its incoming video, so it shows the screen. 14.0.0 (CompatImpl, registered on iOS and, since the 13.4.0 merge, on the Mac) still drops screen captures; 18/19 are untouched.
 - Each of InstanceImpl, InstanceV2Impl and InstanceV2ReferenceImpl writes `Call: negotiated version X, screen share mode Y` to the call log when created.
 
 ### Sync with Telegram 13.2 (tgcalls c1de0882)
@@ -109,18 +108,18 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 
 ### Sync with Telegram 13.5 (tgcalls 9437d612)
 - What: upstream's 13.5 engine merged as a whole (branch `sync-13.5`, merge base 8d6dd4c6): WebRTC M159, the legacy engine and in-tgcalls livestream playback removed, AV1, Opus DRED (group, 10/11), iOS screencast changes, SCTP fast path, per-call field trials in InstanceV2ReferenceImpl, the CLI's split-process matrix. Details and every conflict resolution: CHANGELOG.md, Unreleased.
-- Where ours now differs because of the merge: `NeuralPlcFieldTrials` (InstanceV2ReferenceImpl.cpp); our trial strings after custom-parameter parsing in InstanceV2Impl/InstanceV2CompatImpl; the 10/11 screen path on non-iOS; `configureDebugLogging` in every engine; APM policy through `BuiltinAudioProcessingBuilder`; the MtProto seam guard (`SWIFT_PACKAGE` or `TGCALLS_WEBRTC_WITHOUT_TELEGRAM_SEAMS`); CLI flag parsing and `ToneRenderer`/`PlayoutRenderer` selection.
+- Where ours now differs because of the merge: `NeuralPlcFieldTrials` (InstanceV2ReferenceImpl.cpp); our trial strings after custom-parameter parsing in InstanceV2Impl/InstanceV2CompatImpl; the 10/11 screen path on non-iOS; `configureDebugLogging` in every engine; APM policy through `BuiltinAudioProcessingBuilder`; CLI flag parsing and `ToneRenderer`/`PlayoutRenderer` selection.
 - `ios/` follows Telegram-iOS 13.5's bridge (`MediaStreaming` removed; `BroadcastAudioChildModule.h`, `SharedAudioDeviceMixer`, `BroadcastAudioCoreC.h`, `BroadcastMediaC.h`, `dcsctp_registrations_test.sh` added); the app's `submodules/TgVoipWebrtc/BroadcastAudio` and `BroadcastMedia` (upstream's player) live in the app, not here.
 - Layout: upstream's top-level `Tests/` is not kept (it collides with our `tests/` on case-insensitive APFS): `CameraFrameRotationTest.cpp` lives in `tests/camera_frame_rotation/`, upstream's older `Tests/` copies of ContentNegotiationTest and SignalingSctpOptionsTest are dropped (the `tgcalls/v2/` copies stay). Sync: move a file upstream adds under `Tests/` into `tests/<name>/`.
 - Sync: the webrtc pin must be M159 with our patches; Android's JNI must drop its use of `AndroidContext::audioStreamTasks`/`videoStreamTasks` and the removed streaming classes.
-- macOS on M159 (`nanogram`): `Package.swift` excludes `tgcalls/v2_4_0_0` (no callers, pre-M159 `int` extension ids) and searches `SharedHeaders/ffmpeg/include` for `macos/Sources/BroadcastMedia`. The Mac renderers and desktop capturer read `rtp_timestamp()`. All three match Telegram's `macos/development-m159`. Sync: take upstream's lines when its Mac M159 work reaches a release tag.
+- macOS on M159 (`nanogram`): `Package.swift` excludes `tgcalls/v2_4_0_0` (no callers, pre-M159 `int` extension ids) and searches `SharedHeaders/ffmpeg/include` for `macos/Sources/BroadcastMedia`. The Mac renderers and desktop capturer read `rtp_timestamp()`. All three match Telegram's `macos/development-m159`. Now upstream's (55fad0c0).
 
 ### macOS call-media isolation hooks
 - What: the Mac app can route remote call video (and, later, audio) decoding into its sandboxed `CallsMediaHelper.xpc`. Darwin's video decoder factory is wrapped with `calls::video::wrapFactory` when `calls::video::enabled()`; every 1:1 and group engine wraps its audio decoder factory with `calls::audio::wrapFactory(factory, calls::audio::enabled())` and installs `calls::audio::makeMixer()` only when audio isolation is on.
 - Where: `tgcalls/platform/darwin/DarwinInterface.mm`, `tgcalls/v2/InstanceV2Impl.cpp`, `InstanceV2ReferenceImpl.cpp`, `InstanceV2CompatImpl.cpp`, `tgcalls/group/GroupInstanceCustomImpl.cpp`, `GroupInstanceReferenceImpl.cpp`; `Package.swift` (dependency `../../packages/CallsMediaIsolation`, product `CallsRemoteVideoClient`). The switches and the helper live in the Mac app (`packages/CallsMediaIsolation`).
 - Why: Telegram for macOS 13.3.0 decodes remote call media out of process by default; without these hooks the helper shipped but nothing used it.
-- Upstream: yes, 6301cf7 (macos/release-283573), and the same on `macos/development-m159` (a4fbe38, 9f164b4), adapted: no `MediaManager.cpp` (legacy engine gone), our DRED-capable group decoder factory is the one wrapped, two-argument `wrapFactory`.
-- Sync: guards are `#if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")` / `("CallsRemoteVideo.hpp")`; iOS defines `WEBRTC_MAC` but never has the headers, Android never defines it. When the Mac client takes upstream's three-argument `wrapFactory` (DRED weights), pass `_opusDnnWeights` as upstream does.
+- Upstream: yes, 6301cf7 (macos/release-283573), and the same on `macos/development-m159` (a4fbe38, 9f164b4), adapted: no `MediaManager.cpp` (legacy engine gone), our DRED-capable group decoder factory is the one wrapped, three-argument `wrapFactory` (DRED weights) in GroupInstanceCustomImpl, GroupInstanceReferenceImpl and InstanceV2ReferenceImpl, as upstream 55fad0c0.
+- Sync: guards are `#if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")` / `("CallsRemoteVideo.hpp")`; iOS defines `WEBRTC_MAC` but never has the headers, Android never defines it.
 
 ### Opus DRED with built-in weights (2026-12-05)
 - What: `groupOpusDnnWeightsBuiltIn()`, DRED decided by `groupOpusDnnWeightsUsable` (available && (built in || well-formed
@@ -132,7 +131,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 
 ### macOS: Opus DRED (2026-12-05)
 - What: `TGCALLS_ENABLE_OPUS_DRED` in the Mac-only `Package.swift`, header shims `macos/shims/third_party/opus/src/include/*`,
-  bridge initializers carrying the DRED parameters (group: upstream 55fad0c0's without `useReferenceImpl`; 1:1:
+  bridge initializers carrying the DRED parameters (group: upstream 55fad0c0's, with `useReferenceImpl`; 1:1:
   `customParameters:opusDnnWeights:`).
 - Why: Telegram for macOS 13.4.0 turns DRED on; the Mac ports its group rules and the server's `audio_dred` for 1:1.
 - Upstream: Telegram copies the opus headers to `SharedHeaders/libopus/webrtc`; we forward them. Sync: drop the shims if
@@ -143,18 +142,18 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
   iOS 13.5 line we are based on (9437d612) or on `development`: recording restarts with playout on an output-device change
   (dae910e), NALU length checks in the Darwin HEVC rewriter (425af3e), Mac video views without Metal (b328ce7), screen-share
   frames that round to 0 px dropped (55fad0c), the 1:1 incoming video sink list under a mutex (4d3f50e), `api/scoped_refptr.h`
-  included instead of forward-declared (b676377).
+  included instead of forward-declared (b676377). Merged with 55fad0c0 in b1a11534; the cherry-picks are superseded.
 - Why: crash fixes Telegram ships in macOS 13.4.0; the shared files reach iOS and Android too.
 - Where: `tgcalls/AudioDeviceHelper.cpp`, `tgcalls/platform/darwin/h265_nalu_rewriter.cc`,
   `tgcalls/platform/darwin/VideoMetalViewMac.mm`, `tgcalls/desktop_capturer/DesktopCaptureSourceHelper.cpp`,
   `tgcalls/v2/InstanceV2Impl.cpp`, `tgcalls/Instance.h`, `tgcalls/group/GroupInstanceImpl.h`,
   `tgcalls/FakeAudioDeviceModule.h` (ours 91420b7, 392e328, 5e93391, 8b7e6b0, d934291, 25f596f).
 - Upstream: yes, Telegram's own commits, unchanged except 4d3f50e's M159 renames.
-- Sync: when the iOS line or `development` takes them, take upstream's side of these hunks. Check with
+- Sync: the hunks are upstream's now; when the iOS line or `development` takes them, take upstream's side. Check with
   `git diff 55fad0c0 HEAD -- <the files above>`: AudioDeviceHelper.cpp, h265_nalu_rewriter.cc and FakeAudioDeviceModule.h
   are identical, InstanceV2Impl's `VideoSinkImpl` is identical, and every other line shown is one of ours.
 
 ### Telegram for macOS 13.4.0 merge (55fad0c0)
 - What: live captions (call audio tap in `macos/Sources/CallAudioTap`), the macOS reference group engine (`GroupInstanceReferenceImpl`, `InstanceV2CompatImpl` built on the Mac), Telegram's ScreenCaptureKit, legacy broadcast removal; `wrapFactory` with the DRED weights argument.
-- Where ours differs: the H28 fixes listed under "macOS platform layer"; Opus weights are built into libopus (the weights blob argument stays nil from the Mac app); 1:1 and group initializers keep our selectors that forward the old defaults.
+- The screen-share picker is upstream's (`DesktopCaptureSourceViewMac` over webrtc's `DesktopCaptureSourceManager`); our SCShareableContent listing and SCScreenshotManager tiles (H28, `ScreenCaptureKitSources`) are dropped under the always-take-upstream rule (see CHANGELOG). Where ours differs: the H28 fixes listed under "macOS platform layer"; Opus weights are built into libopus (the weights blob argument stays nil from the Mac app); 1:1 and group initializers keep our selectors that forward the old defaults.
 - Upstream: yes, all of it. Sync: the Mac app's `CallsMediaIsolation` package must provide the three-argument `wrapFactory`.
