@@ -58,6 +58,8 @@
 #include "platform/PlatformInterface.h"
 #include "LogSinkImpl.h"
 #include "AudioDeviceHelper.h"
+#include "AudioCallPolicy.h"
+#include "CallAudioWebRtc.h"
 #include "SignalingEncryption.h"
 #include "ReflectorRelayPortFactory.h"
 #include "v2/SignalingConnection.h"
@@ -594,8 +596,17 @@ public:
 
         peerConnectionFactoryDependencies.adm = _audioDeviceModule;
         
-        peerConnectionFactoryDependencies.audio_processing_builder = webrtc::CustomAudioProcessing(
-            webrtc::BuiltinAudioProcessingBuilder().Build(*peerConnectionFactoryDependencies.env));
+        {
+            // Nanogram: digital AGC2 when the call audio policy asks for it (AudioCallPolicy.h).
+            webrtc::BuiltinAudioProcessingBuilder builder;
+            webrtc::AudioProcessing::Config apmConfig;
+            if (audiopolicy::applyDigitalMicGain(apmConfig)) {
+                builder.SetConfig(apmConfig);
+                RTC_LOG(LS_INFO) << "Call audio processing policy: digital AGC2";
+            }
+            peerConnectionFactoryDependencies.audio_processing_builder = webrtc::CustomAudioProcessing(
+                builder.Build(*peerConnectionFactoryDependencies.env));
+        }
         
         // Opus only, as webrtc::CreateAudio{En,De}coderFactory<AudioEncoderOpus/AudioDecoderOpus>; with DRED the
         // encoders get its duration and the weights, the decoders the weights (group/GroupOpusDred.h).
@@ -970,6 +981,10 @@ public:
             transceiverInit.stream_ids = { "0" };
 
             webrtc::AudioOptions audioSourceOptions;
+            // macOS: digital microphone gain instead of the adaptive-analog AGC that moves the system slider.
+            if (!audiopolicy::analogAgcEnabled()) {
+                audioSourceOptions.auto_gain_control = false;
+            }
             webrtc::scoped_refptr<webrtc::AudioSourceInterface> audioSource = _peerConnectionFactory->CreateAudioSource(audioSourceOptions);
 
             webrtc::scoped_refptr<webrtc::AudioTrackInterface> audioTrack = _peerConnectionFactory->CreateAudioTrack("0", audioSource.get());

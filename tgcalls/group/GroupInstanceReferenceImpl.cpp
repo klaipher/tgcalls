@@ -17,6 +17,8 @@
 #include "StaticThreads.h"
 #include "ThreadLocalObject.h"
 #include "AudioDeviceHelper.h"
+#include "AudioCallPolicy.h"
+#include "CallAudioWebRtc.h"
 #include "VideoCaptureInterfaceImpl.h"
 
 #include "api/audio_codecs/audio_decoder_factory_template.h"
@@ -735,6 +737,14 @@ public:
                 _noiseSuppressionConfiguration, nullptr, nullptr));
         }
 #endif
+        if (_videoContentType != VideoContentType::Screencast) {
+            // Nanogram: digital AGC2 when the call audio policy asks for it (AudioCallPolicy.h).
+            webrtc::AudioProcessing::Config apmConfig;
+            if (audiopolicy::applyDigitalMicGain(apmConfig)) {
+                builder.SetConfig(apmConfig);
+                RTC_LOG(LS_INFO) << "Group call audio processing policy: digital AGC2";
+            }
+        }
         deps.audio_processing_builder = webrtc::CustomAudioProcessing(builder.Build(*deps.env));
 
         // Opus with the DRED weights (the decoders use them only with the receive trials on).
@@ -975,6 +985,9 @@ public:
             audioOpts.noise_suppression = false;
             audioOpts.auto_gain_control = false;
             audioOpts.highpass_filter = false;
+        } else if (!audiopolicy::analogAgcEnabled()) {
+            // macOS: digital microphone gain instead of the adaptive-analog AGC that moves the system slider.
+            audioOpts.auto_gain_control = false;
         }
         auto audioSource = _peerConnectionFactory->CreateAudioSource(audioOpts);
         auto audioTrack = _peerConnectionFactory->CreateAudioTrack("audio0", audioSource.get());
@@ -1819,7 +1832,7 @@ public:
                 }
             }
         }
-        if (_audioDeviceModule) {
+        if (_audioDeviceModule && audiopolicy::shouldUseHardwareMicrophoneMute()) {
             _threads->getWorkerThread()->BlockingCall([adm = _audioDeviceModule, isMuted = _isMuted]() {
                 bool isDeviceMuteAvailable = false;
                 if (adm->MicrophoneMuteIsAvailable(&isDeviceMuteAvailable) == 0 && isDeviceMuteAvailable) {

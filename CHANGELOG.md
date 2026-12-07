@@ -7,6 +7,16 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- 2026-12-07: A8 and A5 audio policy in the reference engines that 13.4.0 made reachable
+  (`GroupInstanceReferenceImpl`, `InstanceV2ReferenceImpl`, `InstanceV2CompatImpl`), same pattern as
+  `GroupInstanceCustomImpl` and `InstanceV2Impl`. A8: the group reference engine's `SetMicrophoneMute` is behind
+  `audiopolicy::shouldUseHardwareMicrophoneMute()` (false on macOS; the V2 engines mute through the track and have no
+  hardware mute call). A5: `auto_gain_control = false` on the microphone source unless `audiopolicy::analogAgcEnabled()`
+  (not on a screencast source, which already has it off), and `audiopolicy::applyDigitalMicGain` on the
+  `BuiltinAudioProcessingBuilder` config before the factory is built (not for a screencast). New host test
+  `tests/mic_mute_policy_scan` scans the five engine sources: every `SetMicrophoneMute(` call has the policy guard
+  within 12 lines, and each engine includes `AudioCallPolicy.h` and `CallAudioWebRtc.h` and applies both A5 calls.
+  Syntax-checked (clang -fsyntax-only, macOS, C++20) against the Mac WebRTC headers; iOS and Android are unaffected because the policy is a no-op there.
 - 2026-12-07, owner rule "always take upstream": the screen-share picker is upstream 55fad0c0's.
   `DesktopCaptureSourceViewMac.mm` is byte-identical to upstream (webrtc's `DesktopCaptureSourceManager` lists displays
   and windows; tiles and the large preview come from its capturers). Removed: `ScreenCaptureKitSources.{h,mm}` (the

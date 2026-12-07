@@ -35,6 +35,10 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
   digital AGC2, Opus complexity, Bluetooth narrowband handling, H.264 low-latency with runtime failure latch.
 - Where: `tgcalls/CallsRuntimeSwitches.h`, `tgcalls/Call*Policy.h`, `tgcalls/group/`, tests `tgcalls/CallPowerPolicyTest.cpp`.
 - Upstream: partly. Sync: the iOS and Mac Debug Settings expose the switches (Streams & Calls).
+- Reference engines (2026-12-07): the engines 13.4.0 made reachable (`GroupInstanceReferenceImpl`, `InstanceV2ReferenceImpl`,
+  `InstanceV2CompatImpl`) follow the same microphone policy as the custom engines: no hardware microphone mute where
+  `shouldUseHardwareMicrophoneMute()` is false (macOS), analog AGC off and digital AGC2 where `analogAgcEnabled()` is false.
+  Host test `tests/mic_mute_policy_scan` fails if a `SetMicrophoneMute` call in any engine loses its guard.
 
 ### Logging and diagnostics
 - What: no in-memory WebRTC log without a log path, no stderr in release, INFO only in DEBUG, call log keeps the newest half at its size cap, 64-bit timestamps in `StateLogRecord`.
