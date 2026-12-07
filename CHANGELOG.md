@@ -1,6 +1,6 @@
 # tgcalls (Nanogram fork) changelog
 
-Branch `nanogram-shared`, shared by Nanogram for iOS and Nanogram for macOS. Base: Telegram's iOS line `telegram-ios-dev` (2bc227de).
+Branch `nanogram` (renamed from `nanogram-shared` on 2026-11-14), shared by Nanogram for iOS and Nanogram for macOS. Base: Telegram's iOS line `telegram-ios-dev` (2bc227de).
 
 Newest first. Fork-only commits, grouped by day; entries for new work go on top under `## Unreleased`, then are
 moved under their date when the app repositories pin them.
@@ -11,12 +11,17 @@ moved under their date when the app repositories pin them.
   `DesktopCaptureSourceViewMac.mm` is byte-identical to upstream (webrtc's `DesktopCaptureSourceManager` lists displays
   and windows; tiles and the large preview come from its capturers). Removed: `ScreenCaptureKitSources.{h,mm}` (the
   H28 `SCShareableContent` listing with its 1 s cache, `SCScreenshotManager` tiles, the 24 fps `SCStream` preview) and
-  the helpers only they used (`TGScreenCaptureListedWindows`, `TGScreenCaptureFillSize`, the thumbnail and preview
+  the helpers only they used (`TGScreenCaptureListedWindows`, `TGScreenCaptureFillSize`,
+  `TGScreenCapturePreviewUsesScreenshots`, `TGScreenCaptureScreenshotInterval`, the thumbnail and preview
   configurations, `TGScreenCaptureWindowCandidate`/`ListedSource`), with their tests. Ported onto upstream's picker:
   nothing, because every H28 picker fix was specific to the `SCShareableContent` path (the main thread never waiting for
   it, webrtc's window rules reapplied to it). Sharing is unchanged: the picker's ids are the same CGWindowID and
   CGDirectDisplayID that `ScreenCaptureKitCapturer` takes. Tiles come from the legacy capture path again. Our H28
   capturer fixes stay (capturer, not picker).
+- 2026-12-07: dead capture helpers removed: `TGScreenCaptureOutputSize`, `TGScreenCaptureStreamConfiguration` and
+  `TGScreenCaptureSampleBufferIsComplete` had no production caller (upstream's `ScreenCaptureKitCapturer` builds its
+  configuration and checks the frame status inline), so their host tests gave false assurance about Q5. Only
+  `TGScreenCaptureTagFrame` and its two tests remain.
 - 2026-12-07: records brought in line with the 13.4.0 merge: `NANOGRAM-CHANGES.md` (base, 14.0.0 on the Mac,
   three-argument `wrapFactory`, group initializer, crash fixes merged); `Package.swift` code comments removed (the Mac
   Swift rule), upstream's three kept.

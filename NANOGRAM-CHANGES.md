@@ -1,6 +1,6 @@
 # How this tgcalls differs from Telegram's
 
-Upstream: https://github.com/TelegramMessenger/tgcalls. Base: upstream 9437d612 (Telegram-iOS 13.5) and 55fad0c0 (Telegram for macOS 13.4.0, merged b1a11534; 13.5 merged on branch `sync-13.5`; see "Sync with Telegram 13.5" below). Needs WebRTC M159. Ours: branch `nanogram-shared` (35 commits, 94 files, +4093/-718 at 2026-11-05). One
+Upstream: https://github.com/TelegramMessenger/tgcalls. Base: upstream 9437d612 (Telegram-iOS 13.5) and 55fad0c0 (Telegram for macOS 13.4.0, merged b1a11534; 13.5 merged on branch `sync-13.5`; see "Sync with Telegram 13.5" below). Needs WebRTC M159. Ours: branch `nanogram` (renamed from `nanogram-shared` on 2026-11-14). One
 implementation for iOS and macOS: the former `nanogram-mac` branch is merged into it (ee0216b). History of changes:
 [CHANGELOG.md](CHANGELOG.md). Format: docs/fork-records.md in klaipher/nanogram.
 
