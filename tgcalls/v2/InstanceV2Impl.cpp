@@ -2476,6 +2476,8 @@ public:
     // what the link carries and the initial frame dropper would cut 720p to 180p (VideoStartBitratePolicy.h).
     // Raises the transport's start bitrate to the floor when the estimate is below it; never lowers it. Only the
     // start is set, so the min and max limits stay as they are.
+    // The WebRTC fork's SendSideBandwidthEstimation::SetBitrates also seeds the loss-based v2 estimate with this raise
+    // (CALL-02); before, a loss-based HOLD at the audio-only rate overrode it on the next feedback.
     void raiseStartBitrateForOutgoingVideo(bool isScreencast) {
         if (!_call) {
             return;
