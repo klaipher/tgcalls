@@ -82,6 +82,9 @@ class VoiceProcessingAudioUnit {
 
   VoiceProcessingAudioUnit::State GetState() const;
 
+  // Asks the audio unit itself whether its IO is running (iOS can stop it without telling us).
+  bool IsRunning() const;
+
   // Initializes the underlying audio unit with the given sample rate.
   bool Initialize(Float64 sample_rate);
 

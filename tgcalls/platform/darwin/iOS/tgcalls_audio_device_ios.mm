@@ -639,7 +639,10 @@ void AudioDeviceIOS::HandleInterruptionEnd() {
          is_interrupted_);
   is_interrupted_ = false;
   if (!audio_unit_) return;
-  if (!was_interrupted) {
+  // Upstream treats every activation as an interruption end because iOS can leave the unit dead with no begin
+  // notification. Keep that recovery for a unit that claims to be started but whose IO is not running.
+  const bool unit_dead = audio_unit_->GetState() == VoiceProcessingAudioUnit::kStarted && !audio_unit_->IsRunning();
+  if (!was_interrupted && !unit_dead) {
     // RTCAudioSession posts an end event on every application activation, with no interruption before it (nothing
     // stopped the unit). Restarting the voice-processing unit then only glitches playout (80 to 284 ms) and blocks
     // this thread, which is also the network thread. Re-read the session's format (restarts the unit only when the

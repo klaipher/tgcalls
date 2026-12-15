@@ -257,6 +257,16 @@ VoiceProcessingAudioUnit::State VoiceProcessingAudioUnit::GetState() const {
   return state_;
 }
 
+bool VoiceProcessingAudioUnit::IsRunning() const {
+  if (!vpio_unit_) {
+    return false;
+  }
+  UInt32 isRunning = 0;
+  UInt32 size = sizeof(isRunning);
+  OSStatus result = AudioUnitGetProperty(vpio_unit_, kAudioOutputUnitProperty_IsRunning, kAudioUnitScope_Global, 0, &isRunning, &size);
+  return result == noErr && isRunning != 0;
+}
+
 bool VoiceProcessingAudioUnit::Initialize(Float64 sample_rate) {
   RTC_DCHECK_GE(state_, kUninitialized);
   RTCLog(@"Initializing audio unit with sample rate: %f", sample_rate);

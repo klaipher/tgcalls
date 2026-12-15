@@ -1443,7 +1443,7 @@ public:
 
             strong->writeStateLogRecords();
             strong->_statsLogTick++;
-            if (strong->_statsLogTick % callstats::kLogEveryTicks == 0) {
+            if (!strong->_isStopped && strong->_statsLogTick % callstats::kLogEveryTicks == 0) {
                 strong->logCallStats(false);
             }
 
@@ -2384,6 +2384,7 @@ public:
 
     void stop(std::function<void(FinalState)> completion) {
         logCallStats(true);
+        _isStopped = true;
 
         FinalState finalState;
 
@@ -2555,6 +2556,7 @@ private:
     std::vector<StateLogRecord<NetworkStateLogRecord>> _networkStateLogRecords;
     std::vector<StateLogRecord<NetworkBitrateLogRecord>> _networkBitrateLogRecords;
     int _statsLogTick = 0;
+    bool _isStopped = false;
     std::optional<callstats::CallStatsSample> _lastCallStatsSample;
 
     std::optional<InstanceNetworking::State> _networkState;
