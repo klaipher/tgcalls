@@ -161,3 +161,12 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - What: live captions (call audio tap in `macos/Sources/CallAudioTap`), the macOS reference group engine (`GroupInstanceReferenceImpl`, `InstanceV2CompatImpl` built on the Mac), Telegram's ScreenCaptureKit, legacy broadcast removal; `wrapFactory` with the DRED weights argument.
 - The screen-share picker is upstream's (`DesktopCaptureSourceViewMac` over webrtc's `DesktopCaptureSourceManager`); our SCShareableContent listing and SCScreenshotManager tiles (H28, `ScreenCaptureKitSources`) are dropped under the always-take-upstream rule (see CHANGELOG). Where ours differs: the H28 fixes listed under "macOS platform layer"; Opus weights are built into libopus (the weights blob argument stays nil from the Mac app); 1:1 and group initializers keep our selectors that forward the old defaults.
 - Upstream: yes, all of it. Sync: the Mac app's `CallsMediaIsolation` package must provide the three-argument `wrapFactory`.
+
+### Interruption end only restarts the audio unit after a real interruption (2026-12-15)
+- What: `AudioDeviceIOS::HandleInterruptionEnd` (iOS) keeps the running voice-processing unit when no interruption began
+  (`is_interrupted_` false), re-reading the session format through `HandleSampleRateChange()` and `UpdateAudioUnit`.
+  Upstream restarts the unit on every end event, and `RTCAudioSession` posts one on every app activation. After a real
+  interruption the restart (WebRTC-Audio-iOS-Holding's workaround) is unchanged.
+
+### Call quality line in the log (2026-12-15)
+- What: a 1:1 call (`InstanceV2Impl`) logs `Call stats: ...` every 5 seconds and when it stops (new, upstream logs none).

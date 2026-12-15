@@ -633,11 +633,22 @@ void AudioDeviceIOS::HandleInterruptionBegin() {
 
 void AudioDeviceIOS::HandleInterruptionEnd() {
   RTC_DCHECK_RUN_ON(thread_);
+  const bool was_interrupted = is_interrupted_;
   RTCLog(@"Interruption ended. IsInterrupted changed from %d to 0. "
           "Updating audio unit state.",
          is_interrupted_);
   is_interrupted_ = false;
   if (!audio_unit_) return;
+  if (!was_interrupted) {
+    // RTCAudioSession posts an end event on every application activation, with no interruption before it (nothing
+    // stopped the unit). Restarting the voice-processing unit then only glitches playout (80 to 284 ms) and blocks
+    // this thread, which is also the network thread. Re-read the session's format (restarts the unit only when the
+    // sample rate or buffer size changed) and let UpdateAudioUnit start a unit that is not running.
+    RTCLog(@"No interruption was in progress: keeping the audio unit running.");
+    HandleSampleRateChange();
+    UpdateAudioUnit([RTC_OBJC_TYPE(RTCAudioSession) sharedInstance].canPlayOrRecord);
+    return;
+  }
   // Always (WebRTC-Audio-iOS-Holding's behaviour, which every 1:1 engine asked for): the device is shared by the
   // calls and outlives them, so it reads no call's field trials, and the process-wide string it read depended on
   // which call had started last (the custom group engine's lacks the trial).

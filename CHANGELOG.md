@@ -7,6 +7,8 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- 2026-12-15: CALL-03, an app activation no longer restarts the voice-processing unit (iOS `AudioDeviceIOS::HandleInterruptionEnd`): `RTCAudioSession` posts an interruption end on every application activation, with no interruption before it, and the end handler stopped, uninitialised and restarted the unit each time (80 to 284 ms playout glitch, on the network thread). It now restarts only when `is_interrupted_` was set by a real begin event; otherwise it calls `HandleSampleRateChange()` (reinitialises only when the session's sample rate or buffer size changed) and `UpdateAudioUnit`.
+- 2026-12-15: CALL-07, `Call stats` log line in 1:1 calls (`InstanceV2Impl`, `CallStatsLine.h`, test `tests/call_stats_line`): every 5th one-second stats tick and once when the call stops, one `RTC_LOG` line with the send estimate, outgoing loss and round trip, incoming packets, loss, jitter, concealed samples (whole call and last interval) and concealment events, read from the channel stats WebRTC already keeps (nothing is cleared, no new timer).
 - 2026-12-07: A8 and A5 audio policy in the reference engines that 13.4.0 made reachable
   (`GroupInstanceReferenceImpl`, `InstanceV2ReferenceImpl`, `InstanceV2CompatImpl`), same pattern as
   `GroupInstanceCustomImpl` and `InstanceV2Impl`. A8: the group reference engine's `SetMicrophoneMute` is behind
