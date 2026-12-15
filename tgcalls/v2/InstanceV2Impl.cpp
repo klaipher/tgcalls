@@ -7,6 +7,7 @@
 #include "CallSystemPolicy.h"
 #include "ScreenSharePolicy.h"
 #include "VideoStartBitratePolicy.h"
+#include "CallStatsLine.h"
 
 #include "LogSinkImpl.h"
 #include "VideoCaptureInterfaceImpl.h"
@@ -354,6 +355,11 @@ public:
         setIsMuted(false);
     }
 
+    // Worker thread: the sender stats WebRTC keeps (CALL-07's call log line and the testbench).
+    bool sendStats(webrtc::VoiceMediaSendInfo &info) {
+        return _outgoingAudioChannel->send_channel()->GetStats(&info);
+    }
+
     // Testbench only; worker thread.
     void appendStatsForTesting(json11::Json::array &out) {
         webrtc::VoiceMediaSendInfo info;
@@ -553,6 +559,11 @@ public:
 
         _audioChannel->Enable(true);
 
+    }
+
+    // Worker thread: the receiver stats WebRTC keeps, nothing is cleared (CALL-07's call log line and the testbench).
+    bool receiveStats(webrtc::VoiceMediaReceiveInfo &info) {
+        return _audioChannel->receive_channel()->GetStats(&info, false);
     }
 
     // Testbench only; worker thread.
@@ -1431,9 +1442,51 @@ public:
             }
 
             strong->writeStateLogRecords();
+            strong->_statsLogTick++;
+            if (strong->_statsLogTick % callstats::kLogEveryTicks == 0) {
+                strong->logCallStats(false);
+            }
 
             strong->beginLogTimer(systempolicy::kStatsIntervalMs);
         }, webrtc::TimeDelta::Millis(delayMs));
+    }
+
+    // One compact quality line in the call log (CALL-07): loss, jitter, round trip, concealment, send estimate. Media
+    // thread, like the channels' creation and destruction; the stats are read on the worker thread from what WebRTC
+    // already keeps (get_and_clear_legacy_stats is false, so nothing is reset).
+    void logCallStats(bool isFinal) {
+        if (!_call || (!_outgoingAudioChannel && !_incomingAudioChannel)) {
+            return;
+        }
+        callstats::CallStatsSample sample;
+        _threads->getWorkerThread()->BlockingCall([&]() {
+            sample.sendBandwidthBps = _call->GetStats().send_bandwidth_bps;
+            if (_outgoingAudioChannel) {
+                webrtc::VoiceMediaSendInfo info;
+                if (_outgoingAudioChannel->sendStats(info) && !info.senders.empty()) {
+                    const auto &sender = info.senders[0];
+                    sample.hasSend = true;
+                    sample.sendPacketsLost = sender.packets_lost;
+                    sample.sendFractionLost = sender.fraction_lost;
+                    sample.rttMs = sender.rtt_ms;
+                }
+            }
+            if (_incomingAudioChannel) {
+                webrtc::VoiceMediaReceiveInfo info;
+                if (_incomingAudioChannel->receiveStats(info) && !info.receivers.empty()) {
+                    const auto &receiver = info.receivers[0];
+                    sample.hasReceive = true;
+                    sample.packetsReceived = receiver.packets_received;
+                    sample.packetsLost = receiver.packets_lost;
+                    sample.jitterMs = receiver.jitter_ms;
+                    sample.totalSamples = receiver.total_samples_received;
+                    sample.concealedSamples = receiver.concealed_samples;
+                    sample.concealmentEvents = receiver.concealment_events;
+                }
+            }
+        });
+        RTC_LOG(LS_INFO) << callstats::formatCallStatsLine(sample, _lastCallStatsSample ? &*_lastCallStatsSample : nullptr, isFinal);
+        _lastCallStatsSample = sample;
     }
 
     // Testbench only (Instance::collectMediaStatsForTesting); media thread. The channels are
@@ -2330,6 +2383,8 @@ public:
     }
 
     void stop(std::function<void(FinalState)> completion) {
+        logCallStats(true);
+
         FinalState finalState;
 
         json11::Json::object statsLog;
@@ -2497,6 +2552,8 @@ private:
     std::optional<NetworkStateLogRecord> _currentNetworkStateLogRecord;
     std::vector<StateLogRecord<NetworkStateLogRecord>> _networkStateLogRecords;
     std::vector<StateLogRecord<NetworkBitrateLogRecord>> _networkBitrateLogRecords;
+    int _statsLogTick = 0;
+    std::optional<callstats::CallStatsSample> _lastCallStatsSample;
 
     std::optional<InstanceNetworking::State> _networkState;
 
