@@ -223,6 +223,10 @@ void TestRoundTripKeyAndDeltaFrames() {
         minPsnr = std::min(minPsnr, LumaPsnr(*decoded.frames[i], *MakeI420(int(i), 640, 360)));
         maxPsnrAgainstNext = std::max(maxPsnrAgainstNext, LumaPsnr(*decoded.frames[i], *MakeI420(int(i) + 1, 640, 360)));
     }
+    for (size_t i = 0; i < 6 && i < decoded.frames.size(); i++) {
+        std::printf("  frame %zu%s: %zu bytes, %.1f dB\n", i, encoded[i].isKey ? " (key)" : "", encoded[i].data.size(),
+                    LumaPsnr(*decoded.frames[i], *MakeI420(int(i), 640, 360)));
+    }
     std::printf("round trip: 60 frames, minimum luma PSNR %.1f dB against the source, at most %.1f dB against the next "
                 "source frame\n", minPsnr, maxPsnrAgainstNext);
     CHECK_TRUE(minPsnr > 25.0);

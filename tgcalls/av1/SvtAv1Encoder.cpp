@@ -30,6 +30,8 @@ namespace {
 constexpr int8_t kPreset = 11;
 // SVT-AV1 takes a parallelism level (1-6), not a thread count.
 constexpr uint32_t kParallelismLevel = 3;
+// The largest key frame as a share of the average frame size; see createHandle.
+constexpr uint32_t kMaxIntraBitratePercent = 1000;
 // Quality-scaling thresholds on the scale SVT-AV1 reports a picture's QP in (0-63).
 constexpr int kLowQp = 30;
 constexpr int kHighQp = 52;
@@ -308,6 +310,11 @@ private:
         config.rate_control_mode = SVT_AV1_RC_MODE_CBR;
         config.target_bit_rate = _targetBitrateBps;
         config.intra_period_length = -1;
+        // SVT-AV1 4.3 recodes a key frame that exceeds max_intra_bitrate_pct of the average frame size (4.2 never
+        // recoded key frames). Its default of 300 % caps a 360p key frame at 800 kbps near 10 KB, so the first and every
+        // requested key frame of a call came out blurred. A key frame of camera content is typically 3-10x the average
+        // frame; 1000 % keeps a burst limit (and the VBV bound still applies) without starving it.
+        config.max_intra_bitrate_pct = kMaxIntraBitratePercent;
         if (_scalabilityMode == webrtc::ScalabilityMode::kL1T3) {
             // Three temporal layers, a mini-GOP of 4 (also SVT's default for low-delay CBR): frameConfig describes it.
             config.hierarchical_levels = 2;
