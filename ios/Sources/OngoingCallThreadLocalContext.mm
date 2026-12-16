@@ -1753,14 +1753,6 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
 + (void)applyServerConfig:(NSString *)string {
 }
 
-+ (void)setLivestreamHardwareDecoding:(bool)enabled {
-    tgcalls::CallsRuntimeSwitches::setLivestreamHardwareDecoding(enabled);
-}
-
-+ (void)setNativeCapturePath:(bool)enabled {
-    tgcalls::CallsRuntimeSwitches::setNativeCapturePath(enabled);
-}
-
 + (void)setThermalVideoLadder:(bool)enabled {
     tgcalls::CallsRuntimeSwitches::setThermalVideoLadder(enabled);
     tgcalls::VideoCaptureInterfaceImpl::reapplyOutputFormatForAll();
@@ -1768,10 +1760,6 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
 
 + (void)setIncomingVideoDropped:(bool)dropped {
     tgcalls::CallsRuntimeSwitches::setIncomingVideoDropped(dropped);
-}
-
-+ (void)setSystemNoiseSuppression:(bool)enabled {
-    tgcalls::CallsRuntimeSwitches::setSystemNoiseSuppression(enabled);
 }
 
 + (void)setAdvancedDucking:(bool)enabled {

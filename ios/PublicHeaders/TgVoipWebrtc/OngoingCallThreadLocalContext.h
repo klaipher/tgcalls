@@ -288,20 +288,14 @@ typedef NS_ENUM(int32_t, OngoingCallDataSavingWebrtc) {
 + (void)setupLoggingFunction:(void (* _Nullable)(NSString * _Nullable))loggingFunction;
 + (void)applyServerConfig:(NSString * _Nullable)data;
 
-/// Local-only switches for call video optimisations that are not validated on a device yet (Debug
-/// Settings). They never change what is negotiated or sent to the peer; each one falls back to the
-/// previous path at runtime on any error. Set before a call starts, process-wide.
-+ (void)setLivestreamHardwareDecoding:(bool)enabled;
-+ (void)setNativeCapturePath:(bool)enabled;
-
-/// Local-only power switches (Debug Settings). Same rules.
+/// Local-only power switches (Debug Settings). They never change what is negotiated or sent to the peer; set before
+/// a call starts, process-wide.
 + (void)setThermalVideoLadder:(bool)enabled;
 /// Runtime state (the drop of background video is always on): the app is in the background and Picture in
 /// Picture is not showing the incoming video.
 + (void)setIncomingVideoDropped:(bool)dropped;
 
 /// Local-only call audio switches (Debug Settings). Same rules: nothing negotiated or sent changes.
-+ (void)setSystemNoiseSuppression:(bool)enabled;
 + (void)setAdvancedDucking:(bool)enabled;
 /// Group calls: 0 both suppressors (default), 1 WebRTC only, 2 RNNoise only. Applies from the next group call.
 + (void)setGroupNoiseMode:(int32_t)mode;

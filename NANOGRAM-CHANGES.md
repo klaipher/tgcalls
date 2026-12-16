@@ -33,6 +33,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - What: `CallsRuntimeSwitches` (one switch class), `CallPowerPolicy`, `CallSystemPolicy`, `AudioCallPolicy`: quieter timers,
   deadline-based livestream render loop, hidden-livestream decode suspend, local outgoing camera cap, group noise mode,
   digital AGC2, Opus complexity, Bluetooth narrowband handling, H.264 low-latency with runtime failure latch.
+  Since 2026-12-16 iOS NV12 camera capture and the system voice-processing noise suppression are always on (no switches, automatic fallbacks kept); the livestream hardware-decode switch and its unused policy headers are gone.
 - Where: `tgcalls/CallsRuntimeSwitches.h`, `tgcalls/Call*Policy.h`, `tgcalls/group/`, tests `tgcalls/CallPowerPolicyTest.cpp`.
 - Upstream: partly. Sync: the iOS and Mac Debug Settings expose the switches (Streams & Calls).
 - Reference engines (2026-12-07): the engines 13.4.0 made reachable (`GroupInstanceReferenceImpl`, `InstanceV2ReferenceImpl`,

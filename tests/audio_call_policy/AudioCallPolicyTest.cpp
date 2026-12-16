@@ -20,15 +20,8 @@ using namespace tgcalls;
 
 // --- Capture processing: who suppresses noise, the system or the software APM ---
 
-void TestSwitchOffKeepsSoftwareSuppression() {
-    auto choice = chooseCaptureProcessing(false, true, true, false);
-    CHECK_TRUE(choice.softwareNoiseSuppression);
-    CHECK_TRUE(!choice.disableHighpassFilter);
-    CHECK_TRUE(std::string(choice.reason) == "switch-off");
-}
-
 void TestNonIosKeepsSoftwareSuppression() {
-    auto choice = chooseCaptureProcessing(true, false, true, false);
+    auto choice = chooseCaptureProcessing(false, true, false);
     CHECK_TRUE(choice.softwareNoiseSuppression);
     CHECK_TRUE(!choice.disableHighpassFilter);
     CHECK_TRUE(std::string(choice.reason) == "platform");
@@ -36,21 +29,21 @@ void TestNonIosKeepsSoftwareSuppression() {
 
 void TestNoVoiceProcessingKeepsSoftwareSuppression() {
     // Group listeners and streams run on RemoteIO, bypass mode has no system DSP.
-    auto choice = chooseCaptureProcessing(true, true, false, false);
+    auto choice = chooseCaptureProcessing(true, false, false);
     CHECK_TRUE(choice.softwareNoiseSuppression);
     CHECK_TRUE(!choice.disableHighpassFilter);
     CHECK_TRUE(std::string(choice.reason) == "no-system-voice-processing");
 }
 
 void TestEarlierVoiceProcessingFailureKeepsSoftwareSuppression() {
-    auto choice = chooseCaptureProcessing(true, true, true, true);
+    auto choice = chooseCaptureProcessing(true, true, true);
     CHECK_TRUE(choice.softwareNoiseSuppression);
     CHECK_TRUE(!choice.disableHighpassFilter);
     CHECK_TRUE(std::string(choice.reason) == "failed-earlier");
 }
 
 void TestSystemSuppressionDropsSoftwareNoiseSuppressionAndHighpass() {
-    auto choice = chooseCaptureProcessing(true, true, true, false);
+    auto choice = chooseCaptureProcessing(true, true, false);
     CHECK_TRUE(!choice.softwareNoiseSuppression);
     CHECK_TRUE(choice.disableHighpassFilter);
     CHECK_TRUE(std::string(choice.reason) == "system");
@@ -149,24 +142,20 @@ void TestDuckingLevelValuesMatchAppleHeader() {
 // --- Process-wide switches: defaults and round trip ---
 
 void TestAudioSwitchDefaults() {
-    // A fresh process: every audio change is off until it has been compared on a device.
-    CHECK_TRUE(!CallsRuntimeSwitches::systemNoiseSuppression());
+    // A fresh process: the remaining audio switches are off until they have been compared on a device.
+    // System noise suppression is no switch any more (always on, see chooseCaptureProcessing).
     CHECK_TRUE(!CallsRuntimeSwitches::advancedDucking());
     CHECK_TRUE(CallsRuntimeSwitches::groupNoiseMode() == 0);
 }
 
 void TestAudioSwitchRoundTrip() {
-    CallsRuntimeSwitches::setSystemNoiseSuppression(true);
     CallsRuntimeSwitches::setAdvancedDucking(true);
     CallsRuntimeSwitches::setGroupNoiseMode(2);
-    CHECK_TRUE(CallsRuntimeSwitches::systemNoiseSuppression());
     CHECK_TRUE(CallsRuntimeSwitches::advancedDucking());
     CHECK_TRUE(CallsRuntimeSwitches::groupNoiseMode() == 2);
     CHECK_TRUE(audiopolicy::currentGroupNoiseMode() == audiopolicy::GroupNoiseMode::RNNoiseOnly);
-    CallsRuntimeSwitches::setSystemNoiseSuppression(false);
     CallsRuntimeSwitches::setAdvancedDucking(false);
     CallsRuntimeSwitches::setGroupNoiseMode(0);
-    CHECK_TRUE(!CallsRuntimeSwitches::systemNoiseSuppression());
     CHECK_TRUE(!CallsRuntimeSwitches::advancedDucking());
     CHECK_TRUE(CallsRuntimeSwitches::groupNoiseMode() == 0);
 }
@@ -221,7 +210,6 @@ int main() {
     TestMicGainAndHardwareMuteFollowThePlatform();
     TestAudioSwitchDefaults();
     TestAudioSwitchRoundTrip();
-    TestSwitchOffKeepsSoftwareSuppression();
     TestNonIosKeepsSoftwareSuppression();
     TestNoVoiceProcessingKeepsSoftwareSuppression();
     TestEarlierVoiceProcessingFailureKeepsSoftwareSuppression();

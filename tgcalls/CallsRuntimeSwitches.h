@@ -16,6 +16,11 @@ namespace tgcalls {
 // existed. Each switch carries a "remove after measuring" note: once the device measurement says it is
 // safe and useful, delete the switch and make the behaviour unconditional.
 //
+// Made permanent by the owner on 2026-12-16 (no switch any more): iOS camera frames as NV12 pixel buffers
+// (VideoCameraCapturer.mm, automatic I420 fallback in CaptureFramePolicy.h), and the iOS system voice-processing
+// noise suppression (AudioCallPolicy.h chooseCaptureProcessing, automatic fallback through
+// SystemVoiceProcessingLatch). Removed as a dead switch: livestream hardware decoding (nothing read it).
+//
 // Removed by the owner as experiments without a clear benefit (the behaviour from before stays): thread
 // priorities (QoS), the 32 kHz processing rate, the Opus complexity, the macOS audio workgroup and keeping
 // the videoChat audio session mode. Do not bring them back as switches.
@@ -24,36 +29,6 @@ namespace tgcalls {
 // too, but it is not a user-facing switch.
 class CallsRuntimeSwitches {
 public:
-    // Livestream (broadcast) video decoded with VideoToolbox instead of FFmpeg's software decoders.
-    // Falls back to software per stream on any hardware error.
-    // Remove after measuring: battery and CPU of a long livestream on a device, hardware vs software.
-    static bool livestreamHardwareDecoding() {
-        return flag(LivestreamHardwareDecoding).load(std::memory_order_relaxed);
-    }
-    static void setLivestreamHardwareDecoding(bool value) {
-        flag(LivestreamHardwareDecoding).store(value, std::memory_order_relaxed);
-    }
-
-    // iOS: camera frames travel from the capturer to the encoder as NV12 CVPixelBuffers instead of being
-    // converted to I420 on the CPU first.
-    // Remove after measuring: CPU and picture quality of a video call on an iPhone.
-    static bool nativeCapturePath() {
-        return flag(NativeCapturePath).load(std::memory_order_relaxed);
-    }
-    static void setNativeCapturePath(bool value) {
-        flag(NativeCapturePath).store(value, std::memory_order_relaxed);
-    }
-
-    // Audio, iOS. Software noise suppression and the high-pass filter are dropped from the outgoing audio
-    // options when the voice-processing unit already does that work.
-    // Remove after measuring: A/B of voice quality with the system unit alone.
-    static bool systemNoiseSuppression() {
-        return flag(SystemNoiseSuppression).load(std::memory_order_relaxed);
-    }
-    static void setSystemNoiseSuppression(bool value) {
-        flag(SystemNoiseSuppression).store(value, std::memory_order_relaxed);
-    }
-
     // iOS 17+: the voice-processing unit ducks other audio only while speech is active, and by the smallest
     // amount. With other audio playing near full level the echo canceller has no reference for it, so it may
     // reach the peer.
@@ -143,9 +118,6 @@ public:
 
 private:
     enum Flag {
-        LivestreamHardwareDecoding,
-        NativeCapturePath,
-        SystemNoiseSuppression,
         AdvancedDucking,
         ThermalVideoLadder,
         HardwareCrop,

@@ -5,10 +5,6 @@
 
 @implementation TGCallsRuntimeOptionsBridge
 
-+ (void)setLivestreamHardwareDecodingEnabled:(BOOL)enabled {
-    tgcalls::CallsRuntimeSwitches::setLivestreamHardwareDecoding(enabled);
-}
-
 + (void)setHardwareCropEnabled:(BOOL)enabled {
     tgcalls::CallsRuntimeSwitches::setHardwareCrop(enabled);
 }

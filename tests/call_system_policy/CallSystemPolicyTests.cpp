@@ -14,6 +14,23 @@ template <typename T>
 struct HasThreadQoSSwitch<T, std::void_t<decltype(T::threadQoS())>> : std::true_type {};
 static_assert(!HasThreadQoSSwitch<tgcalls::CallsRuntimeSwitches>::value, "the thread QoS switch is removed");
 
+// Made permanent (or removed as dead) on 2026-12-16: these have no switch any more.
+template <typename T, typename = void>
+struct HasLivestreamHardwareDecodingSwitch : std::false_type {};
+template <typename T>
+struct HasLivestreamHardwareDecodingSwitch<T, std::void_t<decltype(T::livestreamHardwareDecoding())>> : std::true_type {};
+template <typename T, typename = void>
+struct HasNativeCapturePathSwitch : std::false_type {};
+template <typename T>
+struct HasNativeCapturePathSwitch<T, std::void_t<decltype(T::nativeCapturePath())>> : std::true_type {};
+template <typename T, typename = void>
+struct HasSystemNoiseSuppressionSwitch : std::false_type {};
+template <typename T>
+struct HasSystemNoiseSuppressionSwitch<T, std::void_t<decltype(T::systemNoiseSuppression())>> : std::true_type {};
+static_assert(!HasLivestreamHardwareDecodingSwitch<tgcalls::CallsRuntimeSwitches>::value, "livestream hardware decoding switch is removed");
+static_assert(!HasNativeCapturePathSwitch<tgcalls::CallsRuntimeSwitches>::value, "native capture path is always on, no switch");
+static_assert(!HasSystemNoiseSuppressionSwitch<tgcalls::CallsRuntimeSwitches>::value, "system noise suppression is always on, no switch");
+
 static int failures = 0;
 static int checks = 0;
 
@@ -97,8 +114,8 @@ int main() {
     CHECK(!tgcalls::CallsRuntimeSwitches::incomingVideoDropped() && !tgcalls::CallsRuntimeSwitches::livestreamVideoSuspended());
     CHECK(tgcalls::CallsRuntimeSwitches::thermalLevel() == 0);
     // Every switch defaults to off (today's behaviour); the group noise mode defaults to both suppressors.
-    CHECK(!tgcalls::CallsRuntimeSwitches::livestreamHardwareDecoding() && !tgcalls::CallsRuntimeSwitches::nativeCapturePath());
-    CHECK(!tgcalls::CallsRuntimeSwitches::systemNoiseSuppression() && !tgcalls::CallsRuntimeSwitches::advancedDucking());
+    // (livestream hardware decoding, native capture and system noise suppression are gone: no switch.)
+    CHECK(!tgcalls::CallsRuntimeSwitches::advancedDucking());
     CHECK(!tgcalls::CallsRuntimeSwitches::hardwareCrop() && !tgcalls::CallsRuntimeSwitches::nativeDecodeFormat());
     CHECK(!tgcalls::CallsRuntimeSwitches::screencastHardwareEncoder() && tgcalls::CallsRuntimeSwitches::groupNoiseMode() == 0);
     tgcalls::CallsRuntimeSwitches::setThermalVideoLadder(true);

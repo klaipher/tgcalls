@@ -265,10 +265,8 @@ public:
             //audioOptions.residual_echo_detector = false;
         } else {
             audioOptions.echo_cancellation = true;
-            // The 1:1 call always runs on the system voice-processing unit on iOS; when the switch
-            // is on its noise suppression replaces the software one (and the high-pass filter).
+            // The 1:1 call always runs on the system voice-processing unit on iOS; its noise suppression replaces the software one (and the high-pass filter).
             const auto processing = chooseCaptureProcessing(
-                CallsRuntimeSwitches::systemNoiseSuppression(),
                 kAudioCallPolicyIsIosBuild,
                 true,
                 SystemVoiceProcessingLatch::failed()

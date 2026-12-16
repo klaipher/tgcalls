@@ -11,7 +11,6 @@ NS_ASSUME_NONNULL_BEGIN
 @interface TGCallsRuntimeOptionsBridge : NSObject
 
 // Applies from the next decoder / encoder / camera start.
-+ (void)setLivestreamHardwareDecodingEnabled:(BOOL)enabled;
 + (void)setHardwareCropEnabled:(BOOL)enabled;
 + (void)setNativeDecodeFormatEnabled:(BOOL)enabled;
 + (void)setScreencastHardwareEncoderEnabled:(BOOL)enabled;

@@ -34,7 +34,7 @@ struct CaptureProcessingChoice {
     // True: set AudioOptions::highpass_filter = false. False: leave it unset (WebRTC's default).
     bool disableHighpassFilter = false;
     // Stable token for the log line.
-    const char *reason = "switch-off";
+    const char *reason = "platform";
 };
 
 // Remembers, for the process, that the system voice-processing unit could not be used (it failed
@@ -106,14 +106,12 @@ private:
 
 // On iOS the call's audio unit is VoiceProcessingIO, which already runs echo cancellation, noise
 // suppression and gain control in the system's DSP. WebRTC's own noise suppression (and its
-// high-pass filter) then process an already cleaned signal a second time. When the switch is on
-// and the system unit is expected to be active, the software stage is dropped; in every other
-// case (RemoteIO, bypass, an earlier failure, macOS) today's options stay.
-inline CaptureProcessingChoice chooseCaptureProcessing(bool switchOn, bool isIos, bool systemVoiceProcessingExpected, bool systemVoiceProcessingFailedEarlier) {
+// high-pass filter) would process an already cleaned signal a second time, so the software stage is
+// dropped whenever the system unit is expected to be active (always on). In every other case
+// (RemoteIO, bypass, an earlier failure, non-iOS builds) the software processing stays.
+inline CaptureProcessingChoice chooseCaptureProcessing(bool isIos, bool systemVoiceProcessingExpected, bool systemVoiceProcessingFailedEarlier) {
     CaptureProcessingChoice choice;
-    if (!switchOn) {
-        choice.reason = "switch-off";
-    } else if (!isIos) {
+    if (!isIos) {
         choice.reason = "platform";
     } else if (!systemVoiceProcessingExpected) {
         choice.reason = "no-system-voice-processing";

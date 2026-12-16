@@ -432,9 +432,14 @@ static UIInterfaceOrientation currentInterfaceOrientation() {
           _willBeRunning = false;
           return;
       }
-      // Debug Settings "Calls: native camera frames". Read once per capture so a running capture
-      // never changes path half way.
-      bool nativeCapture = tgcalls::CallsRuntimeSwitches::nativeCapturePath();
+      // iOS: camera frames always travel as NV12 CVPixelBuffers (the automatic fallback to I420 on a
+      // burst of dropped frames stays, see CaptureFramePolicy.h). macOS keeps the I420 path it always
+      // had. Decided once per capture so a running capture never changes path half way.
+#if TARGET_OS_IPHONE
+      const bool nativeCapture = true;
+#else
+      const bool nativeCapture = false;
+#endif
       NSInteger captureFps = fps;
       _activeFormat = format;
       if (nativeCapture) {

@@ -2002,7 +2002,6 @@ public:
             audioInputExpected = !_disableAudioInput;
 #endif
             const auto processing = chooseCaptureProcessing(
-                CallsRuntimeSwitches::systemNoiseSuppression(),
                 kAudioCallPolicyIsIosBuild,
                 audioInputExpected,
                 SystemVoiceProcessingLatch::failed()
