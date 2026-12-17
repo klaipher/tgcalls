@@ -85,9 +85,9 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Upstream moved broadcast (livestream) playback out of tgcalls in 74e8614 (13.5 sync): `AudioStreamingPartPersistentDecoder`
   (our null-codec guard 4f251c4, after Mercurygram ea4c440b6), `StreamingMediaContext` and `VideoStreamingPart` (hidden-stream
   decode suspend, render loop, bounded frames per tick, skipped-part flush, VideoToolbox decode) no longer exist here.
-  `group/LivestreamDecodePolicy.h` and `group/StreamRenderPolicy.h` and their host tests remain, unused.
-- Sync: re-apply what still matters on the app-side player (`submodules/TgVoipWebrtc/BroadcastMedia` in the app) or delete
-  the two headers.
+  `group/LivestreamDecodePolicy.h` and `group/StreamRenderPolicy.h` and their host tests were unused and are deleted
+  (7d58e34, 2026-12-16).
+- Sync: re-apply what still matters on the app-side player (`submodules/TgVoipWebrtc/BroadcastMedia` in the app).
 
 ### Start bitrate when 1:1 video starts
 - What: `InstanceV2Impl` raises the transport start bitrate to 600 kbps (camera) or 700 kbps (screen share) when outgoing video turns on or its send channel is created for a capture that is on, only if the current estimate is below that; never on renegotiation, never downward. Upstream's `adjustBitratePreferences` sets no start bitrate (InstanceV2ReferenceImpl has it commented out), so official clients start video at the current estimate, which an audio-only phase can collapse to about 90 kbps.
