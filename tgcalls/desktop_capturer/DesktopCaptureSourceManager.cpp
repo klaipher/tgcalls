@@ -13,6 +13,9 @@
 #include "third_party/libyuv/include/libyuv.h"
 #include "api/video/i420_buffer.h"
 #include "tgcalls/desktop_capturer/DesktopCaptureSourceHelper.h"
+#ifdef WEBRTC_MAC
+#include "tgcalls/platform/darwin/ScreenCaptureKitThumbnailer.h"
+#endif // WEBRTC_MAC
 
 
 namespace tgcalls {
@@ -41,6 +44,11 @@ webrtc::DesktopCaptureOptions DesktopCaptureSourceManager::OptionsForType(
 
 auto DesktopCaptureSourceManager::CreateForType(DesktopCaptureType type)
 -> std::unique_ptr<webrtc::DesktopCapturer> {
+#ifdef WEBRTC_MAC
+    // Nanogram: no webrtc capturer on the Mac; the list comes from ListMacDesktopSources.
+    (void)type;
+    return nullptr;
+#else // WEBRTC_MAC
     const auto options = OptionsForType(type);
     if (auto result = webrtc::DesktopCapturer::CreateGenericCapturer(options)) {
         return result;
@@ -48,10 +56,15 @@ auto DesktopCaptureSourceManager::CreateForType(DesktopCaptureType type)
     return (type == DesktopCaptureType::Screen)
         ? webrtc::DesktopCapturer::CreateScreenCapturer(options)
         : webrtc::DesktopCapturer::CreateWindowCapturer(options);
+#endif // WEBRTC_MAC
 }
 
 std::vector<DesktopCaptureSource> DesktopCaptureSourceManager::sources() {
     auto result = std::vector<DesktopCaptureSource>();
+#ifdef WEBRTC_MAC
+    ListMacDesktopSources(_type == DesktopCaptureType::Window, &result);
+    return result;
+#endif // WEBRTC_MAC
 	auto list = webrtc::DesktopCapturer::SourceList();
     if (_capturer && _capturer->GetSourceList(&list)) {
         const auto isWindow = (_type == DesktopCaptureType::Window);

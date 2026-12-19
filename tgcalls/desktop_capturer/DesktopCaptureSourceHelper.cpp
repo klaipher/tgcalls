@@ -29,6 +29,8 @@
 
 #ifdef WEBRTC_MAC
 #import <QuartzCore/QuartzCore.h>
+#include "tgcalls/platform/darwin/ScreenCaptureKitThumbnailer.h"
+#include "tgcalls/platform/darwin/ThumbnailCapturePolicy.h"
 #endif // WEBRTC_MAC
 
 namespace tgcalls {
@@ -93,7 +95,14 @@ public:
 		std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> sink);
     void setOnFatalError(std::function<void ()>);
     void setOnPause(std::function<void (bool)>);
+    // Nanogram (macOS): the capturers deliver tile-sized frames, so no fitting; a frame that is already a video frame
+    // (the ScreenCaptureKit preview stream) is handed to the sinks as it is.
+    void setFramesAreFitted(bool fitted);
+    void deliver(const webrtc::VideoFrame &frame);
+    void notifyFatalError();
+    void notifyPause(bool pause);
 private:
+    bool _framesAreFitted = false;
     webrtc::scoped_refptr<webrtc::I420Buffer> i420_buffer_;
 	std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> _sink;
 	std::shared_ptr<
@@ -121,6 +130,10 @@ private:
     CaptureScheduler &_scheduler;
     std::unique_ptr<webrtc::DesktopCapturer> _capturer;
     SourceFrameCallbackImpl _callback;
+#ifdef WEBRTC_MAC
+    // After _callback: destroyed first, it cancels what still points at the callback.
+    std::unique_ptr<StreamThumbnail> _stream;
+#endif // WEBRTC_MAC
     std::shared_ptr<bool> _timerGuard;
     std::function<void()> _onFatalError;
     std::function<void(bool)> _onPause;
@@ -156,7 +169,9 @@ void SourceFrameCallbackImpl::OnCaptureResult(
     }
 
     const auto frameSize = frame->size();
-    auto fittedSize = (frameSize.width() >= size_.width * 2
+    auto fittedSize = _framesAreFitted
+        ? DesktopSize{ frameSize.width(), frameSize.height() }
+        : (frameSize.width() >= size_.width * 2
         || frameSize.height() >= size_.height * 2)
         ? DesktopSize{ frameSize.width() / 2, frameSize.height() / 2 }
         : DesktopSize{ frameSize.width(), frameSize.height() };
@@ -233,12 +248,32 @@ void SourceFrameCallbackImpl::OnCaptureResult(
 			webrtc::ColorSpace::MatrixID::kSMPTE170M,
 			webrtc::ColorSpace::RangeID::kLimited))
 		.build();
+	deliver(nativeVideoFrame);
+}
+
+void SourceFrameCallbackImpl::deliver(const webrtc::VideoFrame &nativeVideoFrame) {
 	if (const auto sink = _sink.get()) {
 		sink->OnFrame(nativeVideoFrame);
 	}
 	if (const auto sink = _secondarySink.get()) {
 		sink->OnFrame(nativeVideoFrame);
 	}
+}
+
+void SourceFrameCallbackImpl::setFramesAreFitted(bool fitted) {
+    _framesAreFitted = fitted;
+}
+
+void SourceFrameCallbackImpl::notifyFatalError() {
+    if (_onFatalError) {
+        _onFatalError();
+    }
+}
+
+void SourceFrameCallbackImpl::notifyPause(bool pause) {
+    if (_onPause) {
+        _onPause(pause);
+    }
 }
 
 void SourceFrameCallbackImpl::setOutput(
@@ -279,6 +314,37 @@ DesktopSourceRenderer::DesktopSourceRenderer(
         }
     });
 
+#ifdef WEBRTC_MAC
+    // Nanogram: the Mac WebRTC build has no screen or window capturer (obsoleted CGDisplayStream and
+    // CGWindowListCreateImage). Tiles take one ScreenCaptureKit screenshot per tick, the live preview runs one SCStream.
+    if (thumbnailpolicy::modeForFps(data.fps) == thumbnailpolicy::Mode::Stream) {
+        _stream = CreateStreamThumbnail(
+            source,
+            data,
+            [this](const webrtc::VideoFrame &frame) {
+                _callback.deliver(frame);
+            },
+            [this] {
+                _callback.notifyFatalError();
+            },
+            [this](bool pause) {
+                _callback.notifyPause(pause);
+            });
+        if (!_stream) {
+            _fatalError = true;
+        }
+        return;
+    }
+    _callback.setFramesAreFitted(true);
+    _capturer = CreateScreenshotThumbnailCapturer(source, data);
+    if (!_capturer) {
+        _fatalError = true;
+        return;
+    }
+    _capturer->Start(&_callback);
+    return;
+#endif // WEBRTC_MAC
+
     auto options = webrtc::DesktopCaptureOptions::CreateDefault();
     options.set_disable_effects(true);
     options.set_detect_updated_region(true);
@@ -313,6 +379,13 @@ DesktopSourceRenderer::DesktopSourceRenderer(
 }
 
 void DesktopSourceRenderer::start() {
+#ifdef WEBRTC_MAC
+    if (_stream && !_isRunning) {
+        _isRunning = true;
+        _stream->start();
+        return;
+    }
+#endif // WEBRTC_MAC
     if (!_capturer || _isRunning) {
         return;
     }
@@ -334,6 +407,11 @@ void DesktopSourceRenderer::stop() {
 //        NSLog(@"current capture count: %d", GlobalCount);
 //#endif // WEBRTC_MAC
 //    }
+#ifdef WEBRTC_MAC
+    if (_stream && _isRunning) {
+        _stream->stop();
+    }
+#endif // WEBRTC_MAC
     _isRunning = false;
     _timerGuard = nullptr;
 }

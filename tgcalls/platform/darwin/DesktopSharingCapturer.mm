@@ -1,6 +1,5 @@
 #import "DesktopSharingCapturer.h"
 
-#include "modules/desktop_capture/mac/screen_capturer_mac.h"
 #include "modules/desktop_capture/desktop_and_cursor_composer.h"
 #include "modules/desktop_capture/desktop_capturer_differ_wrapper.h"
 #include "third_party/libyuv/include/libyuv.h"
@@ -11,26 +10,13 @@
 #include "third_party/libyuv/include/libyuv.h"
 
 #include "tgcalls/desktop_capturer/DesktopCaptureSource.h"
-#include "tgcalls/desktop_capturer/DesktopCaptureSourceHelper.h"
 #include "tgcalls/desktop_capturer/DesktopCaptureSourceManager.h"
 #include "DarwinVideoSource.h"
 
 #import "helpers/RTCDispatcher+Private.h"
-#ifdef TGCALLS_USE_SCREENCAPTUREKIT
 #import "tgcalls/platform/darwin/ScreenCaptureKitCapturer.h"
-#endif
+#import "tgcalls/platform/darwin/DesktopSharingFallbackPolicy.h"
 #import <QuartzCore/QuartzCore.h>
-
-static RTCVideoFrame *customToObjCVideoFrame(const webrtc::VideoFrame &frame, RTCVideoRotation &rotation) {
-    rotation = RTCVideoRotation(frame.rotation());
-    RTCVideoFrame *videoFrame =
-    [[RTCVideoFrame alloc] initWithBuffer:webrtc::ToObjCVideoFrameBuffer(frame.video_frame_buffer())
-                                 rotation:rotation
-                              timeStampNs:frame.timestamp_us() * webrtc::kNumNanosecsPerMicrosec];
-    videoFrame.timeStamp = frame.rtp_timestamp();
-
-    return videoFrame;
-}
 
 static tgcalls::DarwinVideoTrackSource *getObjCVideoSource(const webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> nativeSource) {
     webrtc::VideoTrackSourceProxy *proxy_source =
@@ -38,111 +24,51 @@ static tgcalls::DarwinVideoTrackSource *getObjCVideoSource(const webrtc::scoped_
     return static_cast<tgcalls::DarwinVideoTrackSource *>(proxy_source->internal());
 }
 
-class RendererAdapterImpl : public webrtc::VideoSinkInterface<webrtc::VideoFrame> {
-public:
-    RendererAdapterImpl(void (^frameReceived)(CGSize, RTCVideoFrame *, RTCVideoRotation)) {
-        _frameReceived = [frameReceived copy];
-    }
-
-    void OnFrame(const webrtc::VideoFrame& nativeVideoFrame) override {
-        RTCVideoRotation rotation = RTCVideoRotation_0;
-        RTCVideoFrame* videoFrame = customToObjCVideoFrame(nativeVideoFrame, rotation);
-
-        CGSize currentSize = (videoFrame.rotation % 180 == 0) ? CGSizeMake(videoFrame.width, videoFrame.height) : CGSizeMake(videoFrame.height, videoFrame.width);
-
-        if (_frameReceived) {
-            _frameReceived(currentSize, videoFrame, rotation);
-        }
-    }
-
-private:
-    void (^_frameReceived)(CGSize, RTCVideoFrame *, RTCVideoRotation);
-
-};
-
+// Nanogram: screen sharing is ScreenCaptureKit only. The old webrtc desktop capturer (CGDisplayStream,
+// CGWindowListCreateImage) is obsoleted in macOS 15 and is not in the Mac build any more; a capturer that cannot be created
+// is a fatal error for the share (DesktopSharingFallbackPolicy.h), never a second capture path.
 @implementation DesktopSharingCapturer {
-    std::optional<tgcalls::DesktopCaptureSourceHelper> renderer;
-    std::shared_ptr<RendererAdapterImpl> _sink;
+    ScreenCaptureKitCapturer *_screenCaptureKitCapturer;
     BOOL _isPaused;
-#ifdef TGCALLS_USE_SCREENCAPTUREKIT
-    id _screenCaptureKitCapturer;
-#endif
 }
 - (instancetype)initWithSource:(webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface>)trackSource captureSource:(tgcalls::DesktopCaptureSource)captureSource {
     self = [super init];
     if (self != nil) {
-        _sink.reset(new RendererAdapterImpl(^(CGSize size, RTCVideoFrame *videoFrame, RTCVideoRotation rotation) {
-            getObjCVideoSource(trackSource)->OnCapturedFrame(videoFrame);
-        }));
-
         tgcalls::DesktopCaptureSourceData data{
 	        /*.aspectSize = */{ 1920, 1080 },
 	        /*.fps = */25,
 	        /*.captureMouse = */true,
         };
-#ifdef TGCALLS_USE_SCREENCAPTUREKIT
-        if (@available(macOS 12.3, *)) {
-            if ([ScreenCaptureKitCapturer isEnabled]) {
-                _screenCaptureKitCapturer = [[ScreenCaptureKitCapturer alloc] initWithSource:captureSource data:data frameReceived:^(RTC_OBJC_TYPE(RTCVideoFrame) *frame) {
-                    getObjCVideoSource(trackSource)->OnCapturedFrame(frame);
-                }];
-            }
-        }
-        if (_screenCaptureKitCapturer != nil) {
-            return self;
-        }
-#endif
-        renderer.emplace(captureSource, data);
-        renderer->setOutput(_sink);
+        _screenCaptureKitCapturer = [[ScreenCaptureKitCapturer alloc] initWithSource:captureSource data:data frameReceived:^(RTC_OBJC_TYPE(RTCVideoFrame) *frame) {
+            getObjCVideoSource(trackSource)->OnCapturedFrame(frame);
+        }];
     }
     return self;
 }
 
 -(void)setOnFatalError:(std::function<void ()>)error {
-#ifdef TGCALLS_USE_SCREENCAPTUREKIT
-    if (@available(macOS 12.3, *)) {
-        if (_screenCaptureKitCapturer != nil) {
-            [(ScreenCaptureKitCapturer *)_screenCaptureKitCapturer setOnFatalError:error];
-            return;
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    const auto decision = tgcalls::sharingpolicy::decide(_screenCaptureKitCapturer != nil, [defaults boolForKey:@"TGCallsDisableScreenCaptureKit"], [defaults boolForKey:@"tgcalls.useLegacyScreenCapture"]);
+    if (decision == tgcalls::sharingpolicy::Decision::ReportFatalError) {
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                error();
+            });
         }
+        return;
     }
-#endif
-    renderer->setOnFatalError(error);
+    [_screenCaptureKitCapturer setOnFatalError:error];
 }
 -(void)setOnPause:(std::function<void (bool)>)pause {
-#ifdef TGCALLS_USE_SCREENCAPTUREKIT
-    if (@available(macOS 12.3, *)) {
-        if (_screenCaptureKitCapturer != nil) {
-            [(ScreenCaptureKitCapturer *)_screenCaptureKitCapturer setOnPause:pause];
-            return;
-        }
-    }
-#endif
-    renderer->setOnPause(pause);
+    [_screenCaptureKitCapturer setOnPause:pause];
 }
 
 -(void)start {
-#ifdef TGCALLS_USE_SCREENCAPTUREKIT
-    if (@available(macOS 12.3, *)) {
-        if (_screenCaptureKitCapturer != nil) {
-            [(ScreenCaptureKitCapturer *)_screenCaptureKitCapturer start];
-            return;
-        }
-    }
-#endif
-    renderer->start();
+    [_screenCaptureKitCapturer start];
 }
 
 -(void)stop {
-#ifdef TGCALLS_USE_SCREENCAPTUREKIT
-    if (@available(macOS 12.3, *)) {
-        if (_screenCaptureKitCapturer != nil) {
-            [(ScreenCaptureKitCapturer *)_screenCaptureKitCapturer stop];
-            return;
-        }
-    }
-#endif
-    renderer->stop();
+    [_screenCaptureKitCapturer stop];
 }
 
 - (void)setIsEnabled:(bool)isEnabled {
@@ -161,15 +87,7 @@ private:
 }
 
 - (void)setUncroppedSink:(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame> >)sink {
-#ifdef TGCALLS_USE_SCREENCAPTUREKIT
-    if (@available(macOS 12.3, *)) {
-        if (_screenCaptureKitCapturer != nil) {
-            [(ScreenCaptureKitCapturer *)_screenCaptureKitCapturer setSecondaryOutput:sink];
-            return;
-        }
-    }
-#endif
-    renderer->setSecondaryOutput(sink);
+    [_screenCaptureKitCapturer setSecondaryOutput:sink];
 }
 
 @end

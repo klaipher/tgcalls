@@ -17,9 +17,6 @@
 
 namespace {
 
-NSString *const kDisableScreenCaptureKitKey = @"TGCallsDisableScreenCaptureKit";
-NSString *const kLegacyScreenCaptureKey = @"tgcalls.useLegacyScreenCapture";
-
 CGSize outputSizeForContent(CGSize contentPixelSize, tgcalls::DesktopSize aspectSize) {
     CGFloat maxLongSide = MAX(aspectSize.width, aspectSize.height);
     CGFloat maxShortSide = MIN(aspectSize.width, aspectSize.height);
@@ -96,8 +93,9 @@ API_AVAILABLE(macos(12.3))
 }
 
 + (BOOL)isEnabled {
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    return ![defaults boolForKey:kDisableScreenCaptureKitKey] && ![defaults boolForKey:kLegacyScreenCaptureKey];
+    // The defaults keys TGCallsDisableScreenCaptureKit and tgcalls.useLegacyScreenCapture chose the removed legacy capturer
+    // (obsoleted APIs); they do nothing now (DesktopSharingFallbackPolicy.h).
+    return YES;
 }
 
 - (instancetype)initWithSource:(tgcalls::DesktopCaptureSource)source data:(tgcalls::DesktopCaptureSourceData)data frameReceived:(void (^)(RTC_OBJC_TYPE(RTCVideoFrame) *))frameReceived {
