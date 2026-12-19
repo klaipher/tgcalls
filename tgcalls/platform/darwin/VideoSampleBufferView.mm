@@ -175,6 +175,7 @@ static bool CopyNV12VideoFrameToNV12PixelBuffer(const webrtc::NV12BufferInterfac
 }
 
 - (CVPixelBufferPoolRef)createPixelBufferPoolWithWidth:(int32_t)width height:(int32_t)height pixelFormat:(FourCharCode)pixelFormat maxBufferCount:(int32_t) maxBufferCount {
+    // Note: despite the name this is only the pool MINIMUM buffer count (kCVPixelBufferPoolMinimumBufferCountKey), not a cap.
     CVPixelBufferPoolRef outputPool = NULL;
 
     NSDictionary *sourcePixelBufferOptions = @{
@@ -231,14 +232,20 @@ static bool CopyNV12VideoFrameToNV12PixelBuffer(const webrtc::NV12BufferInterfac
         return nil;
     }
 
-    CopyVideoFrameToNV12PixelBuffer(buffer, pixelBufferRef);
+    if (!CopyVideoFrameToNV12PixelBuffer(buffer, pixelBufferRef)) {
+        // Do not show stale pool content; keep the previous frame.
+        CFRelease(pixelBufferRef);
+        return nil;
+    }
 
     CMVideoFormatDescriptionRef formatRef = nil;
     OSStatus status = CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixelBufferRef, &formatRef);
-    if (status != 0) {
-        return nil;
-    }
-    if (formatRef == nil) {
+    if (status != noErr || formatRef == nil) {
+        // pixelBufferRef is owned (+1) here: release it on this error path too.
+        if (formatRef) {
+            CFRelease(formatRef);
+        }
+        CFRelease(pixelBufferRef);
         return nil;
     }
 
@@ -309,14 +316,20 @@ static bool CopyNV12VideoFrameToNV12PixelBuffer(const webrtc::NV12BufferInterfac
         return nil;
     }
 
-    CopyNV12VideoFrameToNV12PixelBuffer(buffer, pixelBufferRef);
+    if (!CopyNV12VideoFrameToNV12PixelBuffer(buffer, pixelBufferRef)) {
+        // Do not show stale pool content; keep the previous frame.
+        CFRelease(pixelBufferRef);
+        return nil;
+    }
 
     CMVideoFormatDescriptionRef formatRef = nil;
     OSStatus status = CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixelBufferRef, &formatRef);
-    if (status != 0) {
-        return nil;
-    }
-    if (formatRef == nil) {
+    if (status != noErr || formatRef == nil) {
+        // pixelBufferRef is owned (+1) here: release it on this error path too.
+        if (formatRef) {
+            CFRelease(formatRef);
+        }
+        CFRelease(pixelBufferRef);
         return nil;
     }
 
@@ -349,10 +362,11 @@ static bool CopyNV12VideoFrameToNV12PixelBuffer(const webrtc::NV12BufferInterfac
 - (CMSampleBufferRef)createSampleBufferFromPixelBuffer:(CVPixelBufferRef)pixelBufferRef {
     CMVideoFormatDescriptionRef formatRef = nil;
     OSStatus status = CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixelBufferRef, &formatRef);
-    if (status != 0) {
-        return nil;
-    }
-    if (formatRef == nil) {
+    if (status != noErr || formatRef == nil) {
+        // pixelBufferRef is borrowed (the caller owns it): never release it here.
+        if (formatRef) {
+            CFRelease(formatRef);
+        }
         return nil;
     }
 

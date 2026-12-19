@@ -292,7 +292,10 @@ bool CopyVideoFrameToNV12PixelBuffer(id<RTC_OBJC_TYPE(RTCI420Buffer)> frameBuffe
         return nil;
     }
 
-    CopyVideoFrameToNV12PixelBuffer([buffer toI420], pixelBufferRef);
+    if (!CopyVideoFrameToNV12PixelBuffer([buffer toI420], pixelBufferRef)) {
+        CFRelease(pixelBufferRef);
+        return nil;
+    }
 
     CMVideoFormatDescriptionRef formatRef = nil;
     OSStatus status = CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixelBufferRef, &formatRef);
