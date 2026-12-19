@@ -3,3 +3,5 @@
 *.*~
 SharedHeaders/*
 .build
+__pycache__/
+*.pyc

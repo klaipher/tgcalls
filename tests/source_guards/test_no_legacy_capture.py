@@ -69,3 +69,12 @@ class LegacyCaptureGuards(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThumbnailerCallbackGuards(unittest.TestCase):
+    def test_stream_thumbnail_guards_every_callback_with_cancelled(self):
+        text = (ROOT / "tgcalls" / "platform" / "darwin" / "ScreenCaptureKitThumbnailer.mm").read_text(encoding="utf-8")
+        for setter in ("setOnFatalError", "setOnPause"):
+            call = re.search(r"\[_capturer " + setter + r":(.*?)\];", text, re.S)
+            self.assertIsNotNone(call, setter)
+            self.assertIn("cancelled", call.group(1), setter + " must not run after the preview is destroyed")

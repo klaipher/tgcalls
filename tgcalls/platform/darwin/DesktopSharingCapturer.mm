@@ -47,8 +47,7 @@ static tgcalls::DarwinVideoTrackSource *getObjCVideoSource(const webrtc::scoped_
 }
 
 -(void)setOnFatalError:(std::function<void ()>)error {
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    const auto decision = tgcalls::sharingpolicy::decide(_screenCaptureKitCapturer != nil, [defaults boolForKey:@"TGCallsDisableScreenCaptureKit"], [defaults boolForKey:@"tgcalls.useLegacyScreenCapture"]);
+    const auto decision = tgcalls::sharingpolicy::decide(_screenCaptureKitCapturer != nil, false, false);
     if (decision == tgcalls::sharingpolicy::Decision::ReportFatalError) {
         if (error) {
             dispatch_async(dispatch_get_main_queue(), ^{

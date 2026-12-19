@@ -136,6 +136,9 @@ webrtc::BasicDesktopFrame *frameFromImage(CGImageRef image) {
     return frame;
 }
 
+// Tiles tick every 2 s; the window list is reused across ticks and a missing source triggers one refresh.
+static const NSTimeInterval kContentMaxAge = 8.0;
+
 API_AVAILABLE(macos(14.0))
 void takeScreenshot(DesktopCaptureSource source, DesktopCaptureSourceData data, std::shared_ptr<ShotState> state, bool allowRefresh);
 
@@ -165,7 +168,7 @@ void finishShot(std::shared_ptr<ShotState> state, ShotResult result) {
 
 API_AVAILABLE(macos(14.0))
 void takeScreenshot(DesktopCaptureSource source, DesktopCaptureSourceData data, std::shared_ptr<ShotState> state, bool allowRefresh) {
-    [[TGThumbnailContentCache shared] contentWithMaxAge:(allowRefresh ? 1.0 : 0.0) completion:^(SCShareableContent *content, BOOL fresh) {
+    [[TGThumbnailContentCache shared] contentWithMaxAge:(allowRefresh ? kContentMaxAge : 0.0) completion:^(SCShareableContent *content, BOOL fresh) {
         if (content == nil) {
             finishShot(state, {ShotOutcome::Temporary, nullptr});
             return;
@@ -293,8 +296,19 @@ public:
         _capturer = [[ScreenCaptureKitCapturer alloc] initWithSource:source data:data frameReceived:^(RTC_OBJC_TYPE(RTCVideoFrame) *) {
         }];
         [_capturer setSecondaryOutput:std::make_shared<HopToMainSink>(_state)];
-        [_capturer setOnFatalError:std::move(onFatalError)];
-        [_capturer setOnPause:std::move(onPause)];
+        // Both run on the main queue, where `cancelled` is set, so a callback queued before the preview was destroyed
+        // never reaches the (possibly freed) owner.
+        auto state = _state;
+        [_capturer setOnFatalError:[state, f = std::move(onFatalError)]() {
+            if (!state->cancelled && f) {
+                f();
+            }
+        }];
+        [_capturer setOnPause:[state, f = std::move(onPause)](bool paused) {
+            if (!state->cancelled && f) {
+                f(paused);
+            }
+        }];
     }
 
     ~StreamThumbnailImpl() override {
