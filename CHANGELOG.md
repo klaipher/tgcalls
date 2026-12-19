@@ -7,6 +7,29 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- 2026-12-19, macOS screen sharing on ScreenCaptureKit only (r1219, 1bb43c8, d08746c): the picker tiles (0.5 fps) take one
+  `SCScreenshotManager` image per tick at tile size x2 (BGRA, never above the content, a multiple of 4, one request in flight,
+  one shared `SCShareableContent` cache refreshed once before a source counts as missing, a fatal error reported once). The
+  24 fps preview runs one `SCStream` through `ScreenCaptureKitCapturer` and hops frames to the main queue
+  (`ScreenCaptureKitThumbnailer.{h,mm}`). Completion handlers check a cancel flag, so nothing runs after teardown; the fatal
+  and pause callbacks are guarded against a destroyed owner (d08746c), which also lengthens the content cache and drops two
+  unused defaults reads. The display and window list comes from `CGGetActiveDisplayList` and webrtc's `GetWindowList` (not
+  obsoleted; same ids as `SCDisplay.displayID` and `SCWindow.windowID`), through `WEBRTC_MAC` branches in
+  `DesktopCaptureSourceHelper.cpp` and `DesktopCaptureSourceManager.cpp`. `DesktopSharingCapturer` lost its legacy
+  `DesktopCaptureSourceHelper` renderer: a capturer that cannot be created is a fatal-error callback, and the defaults keys
+  `TGCallsDisableScreenCaptureKit` and `tgcalls.useLegacyScreenCapture` are no-ops (policy headers
+  `ThumbnailCapturePolicy.h`, `DesktopSharingFallbackPolicy.h`). Needed because the Mac WebRTC build no longer has a screen
+  or window capturer (webrtc 1987226). Host tests `thumbnail_policy`, `desktop_sharing_fallback`, Python
+  `tests/source_guards/test_no_legacy_capture.py`, thumbnail configuration in `tests/screen_capture` (not run). Not built when
+  written. The SwiftPM platform floor is unchanged (`.macOS(.v26)` does not exist under tools 5.5; the app's xcconfig compiles
+  it at 26).
+- 2026-12-19, calls video view (r1219, d2effd8): in `VideoSampleBufferView.mm` the I420 and NV12 paths released their pooled
+  `CVPixelBuffer` only on success, so a `CMVideoFormatDescriptionCreateForImageBuffer` error leaked one pool buffer per
+  failed frame. Both paths now release the owned buffer and the format description on that error path (as the Mac view did).
+  A failed pixel copy (`CopyVideoFrameToNV12PixelBuffer`, `CopyNV12VideoFrameToNV12PixelBuffer` returned false) drops the
+  frame instead of enqueueing stale pool content; the same check is in `VideoSampleBufferViewMac.mm`. The borrowed
+  `RTCCVPixelBuffer` path is unchanged. Rare error path, no steady-state change. Note for readers: the `maxBufferCount`
+  argument of `createPixelBufferPool...` is passed as `kCVPixelBufferPoolMinimumBufferCountKey`, so it is a pool minimum, not a cap.
 - 2026-12-16, Debug Settings cuts (owner decisions): `CallsRuntimeSwitches` loses `livestreamHardwareDecoding` (nothing read it since 13.5; removed with the unused `group/LivestreamDecodePolicy.h`, `group/StreamRenderPolicy.h` and their host tests), `nativeCapturePath` and `systemNoiseSuppression` (now unconditional). iOS camera frames always travel as NV12 pixel buffers (`VideoCameraCapturer.mm`; macOS keeps its I420 path under `TARGET_OS_IPHONE`), with the burst-drop fallback to I420 in `CaptureFramePolicy.h` unchanged. `chooseCaptureProcessing` lost its switch argument: on iOS with the system voice-processing unit expected and no earlier failure the software noise suppression and the high-pass filter are dropped; `SystemVoiceProcessingLatch`, `SystemVoiceProcessingFallback.h`, the "platform"/"no-system-voice-processing"/"failed-earlier" reasons and the software suppressor are unchanged. The iOS bridge setters (`setLivestreamHardwareDecoding`, `setNativeCapturePath`, `setSystemNoiseSuppression`) and the macOS `setLivestreamHardwareDecodingEnabled:` are gone. Host tests updated (`audio_call_policy`, `call_system_policy` with static_asserts that the switches are gone).
 - 2026-12-15: CALL-03, an app activation no longer restarts the voice-processing unit (iOS `AudioDeviceIOS::HandleInterruptionEnd`): `RTCAudioSession` posts an interruption end on every application activation, with no interruption before it, and the end handler stopped, uninitialised and restarted the unit each time (80 to 284 ms playout glitch, on the network thread). It now restarts only when `is_interrupted_` was set by a real begin event; otherwise it calls `HandleSampleRateChange()` (reinitialises only when the session's sample rate or buffer size changed) and `UpdateAudioUnit`.
 - 2026-12-15: CALL-07, `Call stats` log line in 1:1 calls (`InstanceV2Impl`, `CallStatsLine.h`, test `tests/call_stats_line`): every 5th one-second stats tick and once when the call stops, one `RTC_LOG` line with the send estimate, outgoing loss and round trip, incoming packets, loss, jitter, concealed samples (whole call and last interval) and concealment events, read from the channel stats WebRTC already keeps (nothing is cleared, no new timer).

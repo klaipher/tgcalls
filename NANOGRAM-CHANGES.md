@@ -171,3 +171,16 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 
 ### Call quality line in the log (2026-12-15)
 - What: a 1:1 call (`InstanceV2Impl`) logs `Call stats: ...` every 5 seconds and when it stops (new, upstream logs none).
+
+### macOS screen-share picker and share on ScreenCaptureKit only (2026-12-19, 1bb43c8, d08746c)
+- What: the Mac picker tiles come from `SCScreenshotManager` (`ScreenCaptureKitThumbnailer`, one image per tick at tile size, one request in flight, shared `SCShareableContent` cache) and the live preview from one `SCStream` (`ScreenCaptureKitCapturer`). The display and window list uses `CGGetActiveDisplayList` and webrtc's `GetWindowList`. `DesktopSharingCapturer.mm` is ScreenCaptureKit only: the legacy `DesktopCaptureSourceHelper` renderer is gone, an uncreatable capturer is a fatal-error callback, and the defaults keys `TGCallsDisableScreenCaptureKit` and `tgcalls.useLegacyScreenCapture` do nothing.
+- Why: the Mac WebRTC build drops the screen and window capturers that call `CGDisplayStream*`, `CGWindowListCreateImage*` and `CGDisplayCreateImage` (obsoleted in macOS 15), so the library can build for macOS 26 (webrtc 1987226). A tile-sized ScreenCaptureKit image replaces a full-resolution window grab per tile.
+- Where: `tgcalls/platform/darwin/` (`ScreenCaptureKitThumbnailer.{h,mm}`, `ThumbnailCapturePolicy.h`, `DesktopSharingFallbackPolicy.h`, `ScreenCaptureKitConfiguration.{h,mm}`, `DesktopSharingCapturer.mm`), `tgcalls/desktop_capturer/DesktopCaptureSourceHelper.cpp` and `DesktopCaptureSourceManager.cpp` (`WEBRTC_MAC` branches).
+- Upstream: no. The picker stays on ScreenCaptureKit through the next upstream sync: the `DesktopSharingCapturer` rewrite is a deliberate divergence from upstream's capturer, not something to take back from an upstream merge.
+- Sync: keep our `DesktopSharingCapturer.mm`, `ScreenCaptureKitThumbnailer` and the two `WEBRTC_MAC` branches; re-check that no upstream change brings back `DesktopCaptureSourceHelper` rendering. Tests: `tests/thumbnail_policy`, `tests/desktop_sharing_fallback`, `tests/source_guards/test_no_legacy_capture.py`.
+
+### Call video view releases its pooled buffer on format errors (2026-12-19, d2effd8)
+- What: `VideoSampleBufferView.mm` (and the same copy check in `VideoSampleBufferViewMac.mm`) releases the owned pooled pixel buffer and the format description when `CMVideoFormatDescriptionCreateForImageBuffer` fails, and drops a frame whose pixel copy failed. `maxBufferCount` is passed as `kCVPixelBufferPoolMinimumBufferCountKey`, so it is a pool minimum.
+- Why: one leaked pool buffer per failed frame, and stale pool content shown after a failed copy.
+- Where: `tgcalls/platform/darwin/VideoSampleBufferView.mm`, `VideoSampleBufferViewMac.mm`.
+- Upstream: yes (a plain leak fix). Sync: re-apply the release on the error path if upstream rewrites the view.
