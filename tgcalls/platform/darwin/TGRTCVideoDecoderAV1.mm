@@ -19,6 +19,7 @@
 
 #include "CallsRuntimeSwitches.h"
 #include "av1/Av1DecoderFallbackPolicy.h"
+#include "av1/Av1SoftwareDecoderSupport.h"
 #include "platform/darwin/Av1VideoToolboxDecoder.h"
 
 #include <functional>
@@ -48,6 +49,7 @@ private:
 @implementation TGRTCVideoDecoderAV1 {
     std::unique_ptr<tgcalls::Av1VideoToolboxDecoder> _decoder;
     tgcalls::Av1DecoderFallbackPolicy _policy;
+    tgcalls::Av1SoftwareStartBackoff _softwareBackoff;
     std::unique_ptr<webrtc::VideoDecoder> _software;
     std::unique_ptr<SoftwareSink> _softwareSink;
     // NV12 buffers for dav1d's output: the 1:1 call sinks (GroupCallVideoSink, VideoSampleBufferView) only take
@@ -83,7 +85,8 @@ private:
 }
 
 // dav1d's I420 (or I444, through ToI420) frame as an NV12 pixel buffer, +1 retained, or null when it cannot be made.
-// Full range only when the stream says so; AV1 without colour information is limited range.
+// Always full range (420f), what VideoToolbox gives and what the call renderers sample raw: a limited-range stream (AV1
+// without colour information is limited) is stretched from 16-235 to 0-255 after the conversion.
 - (CVPixelBufferRef)newNV12PixelBufferFromFrame:(const webrtc::VideoFrame &)frame {
     webrtc::scoped_refptr<webrtc::I420BufferInterface> i420 = frame.video_frame_buffer()->ToI420();
     if (!i420 || i420->width() <= 0 || i420->height() <= 0) {
@@ -92,8 +95,7 @@ private:
     const int width = i420->width();
     const int height = i420->height();
     const bool fullRange = frame.color_space() && frame.color_space()->range() == webrtc::ColorSpace::RangeID::kFull;
-    const OSType format = fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-                                    : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    const OSType format = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
     if (!_pixelBufferPool || _poolWidth != width || _poolHeight != height || _poolFormat != format) {
         [self releasePixelBufferPool];
         NSDictionary *attributes = @{
@@ -126,6 +128,10 @@ private:
                              i420->StrideV(), yPlane, (int)CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0), uvPlane,
                              (int)CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1), width, height)
         : -1;
+    if (result == 0 && !fullRange) {
+        tgcalls::Av1ExpandNV12LimitedToFull(yPlane, (int)CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0), uvPlane,
+                                            (int)CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1), width, height);
+    }
     CVPixelBufferUnlockBaseAddress(pixelBuffer, 0);
     if (result != 0) {
         CVPixelBufferRelease(pixelBuffer);
@@ -177,6 +183,23 @@ private:
     return YES;
 }
 
+// dav1d is started at most kMaxAttempts times per decoder object, spaced out; after that the stream stays on VideoToolbox
+// (which keeps failing and answering with errors, so WebRTC asks for keyframes at its own bounded rate) and this logs once.
+- (BOOL)mayStartSoftwareNow {
+    return _softwareBackoff.mayAttempt(webrtc::TimeMillis());
+}
+
+- (BOOL)startSoftwareDecoderCounted {
+    if ([self startSoftwareDecoder]) {
+        _softwareBackoff.noteSuccess();
+        return YES;
+    }
+    if (_softwareBackoff.noteFailure(webrtc::TimeMillis())) {
+        RTC_LOG(LS_ERROR) << "TGRTCVideoDecoderAV1: dav1d could not start, giving up; staying on VideoToolbox";
+    }
+    return NO;
+}
+
 - (NSInteger)decodeSoftware:(RTCEncodedImage *)inputImage {
     webrtc::EncodedImage image;
     image.SetEncodedData(webrtc::EncodedImageBuffer::Create((const uint8_t *)inputImage.buffer.bytes, inputImage.buffer.length));
@@ -195,11 +218,11 @@ private:
     if (!inputImage.buffer || inputImage.buffer.length == 0) {
         return WEBRTC_VIDEO_CODEC_ERR_PARAMETER;
     }
-    if (!_software && _policy.switched()) {
+    if (!_software && _policy.switched() && [self mayStartSoftwareNow]) {
         // The decision outlives a Release (WebRTC reuses this object when the payload type changes and comes back):
         // VideoToolbox already failed for this stream, so start dav1d directly. The first frame is answered with an
         // error so WebRTC asks for the keyframe dav1d starts from.
-        if ([self startSoftwareDecoder]) {
+        if ([self startSoftwareDecoderCounted]) {
             _decoder.reset();
             return WEBRTC_VIDEO_CODEC_ERROR;
         }
@@ -234,10 +257,8 @@ private:
         }
         if (_policy.noteResult(failure)) {
             RTC_LOG(LS_WARNING) << "TGRTCVideoDecoderAV1: VideoToolbox failed, continuing on dav1d";
-            if ([self startSoftwareDecoder]) {
+            if ([self startSoftwareDecoderCounted]) {
                 _decoder.reset();
-            } else {
-                RTC_LOG(LS_ERROR) << "TGRTCVideoDecoderAV1: dav1d could not start, staying on VideoToolbox";
             }
         }
         // An error makes WebRTC ask the sender for a keyframe, which carries the sequence header (and, after a

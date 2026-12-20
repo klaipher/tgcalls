@@ -7,6 +7,14 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- 2026-12-20, AV1 dav1d fallback fixes from the r1219 recheck (r1219): `TGRTCVideoDecoderAV1` no longer recreates dav1d on
+  every frame after a failed `Configure`: starts are spaced out (0.5 s, then 1 s) and end after 3 failures, logged once, with
+  the stream staying on VideoToolbox and answering errors (WebRTC rate-limits its own keyframe requests)
+  (`Av1SoftwareStartBackoff`). dav1d output is always 420f now: limited-range streams are stretched 16-235 to 0-255 in the
+  NV12 buffer, as VideoToolbox's 420f output looks to the call renderers that sample the planes raw
+  (`Av1ExpandNV12LimitedToFull`). Host test `tests/av1_software_decoder`. Picture in Picture: the app reports
+  `incomingVideoDropped` only while backgrounded without PiP, so failures count while PiP shows (VT sessions survive there).
+
 - 2026-12-20, AV1 calls fall back to dav1d (r1219, 78fa256, 50cb101): `TGRTCVideoDecoderAV1` wraps the VideoToolbox AV1
   decoder and a dav1d decoder behind `Av1DecoderFallbackPolicy`. After repeated VideoToolbox failures (a lost session counts
   only after 3 in a row with no decoded frame in between, and not while the app reports incoming video dropped in the
