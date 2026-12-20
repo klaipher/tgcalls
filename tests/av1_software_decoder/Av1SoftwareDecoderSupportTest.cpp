@@ -63,6 +63,25 @@ void TestSuccessClearsTheFailures() {
     CHECK_TRUE(!backoff.gaveUp());
 }
 
+void TestDroppedVideoNeverStartsDav1dEvenWhenARetryIsDue() {
+    Av1SoftwareStartBackoff backoff;
+    // First start also waits while the incoming video is dropped (backgrounded without Picture in Picture).
+    CHECK_TRUE(!backoff.mayAttempt(0, true));
+    CHECK_TRUE(backoff.mayAttempt(0, false));
+    // A retry that became due while the app was in the background does not run; it runs once video is shown again.
+    backoff.noteFailure(1000);
+    CHECK_TRUE(!backoff.mayAttempt(1000, false));
+    CHECK_TRUE(!backoff.mayAttempt(5000, true));
+    CHECK_TRUE(backoff.mayAttempt(5000, false));
+    // Waiting while dropped spends no attempt.
+    CHECK_TRUE(!backoff.gaveUp());
+    // Giving up stays final in both states.
+    backoff.noteFailure(5000);
+    CHECK_TRUE(backoff.noteFailure(9000));
+    CHECK_TRUE(!backoff.mayAttempt(99999, false));
+    CHECK_TRUE(!backoff.mayAttempt(99999, true));
+}
+
 void TestRangeEndpoints() {
     CHECK_TRUE(tgcalls::Av1LimitedToFullLuma(16) == 0);
     CHECK_TRUE(tgcalls::Av1LimitedToFullLuma(235) == 255);
@@ -115,6 +134,7 @@ int main() {
     TestGivesUpAfterTheLastAttemptAndReportsItOnce();
     TestEveryFrameDoesNotRetry();
     TestSuccessClearsTheFailures();
+    TestDroppedVideoNeverStartsDav1dEvenWhenARetryIsDue();
     TestRangeEndpoints();
     TestRangeIsMonotonic();
     TestPlaneExpansionHonoursStrideAndOddSizes();

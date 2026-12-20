@@ -186,7 +186,9 @@ private:
 // dav1d is started at most kMaxAttempts times per decoder object, spaced out; after that the stream stays on VideoToolbox
 // (which keeps failing and answering with errors, so WebRTC asks for keyframes at its own bounded rate) and this logs once.
 - (BOOL)mayStartSoftwareNow {
-    return _softwareBackoff.mayAttempt(webrtc::TimeMillis());
+    // Re-checked on every frame, so a retry that was already due when the app went to the background does not start
+    // dav1d there; it waits (no attempt spent) until incoming video is shown again.
+    return _softwareBackoff.mayAttempt(webrtc::TimeMillis(), tgcalls::CallsRuntimeSwitches::incomingVideoDropped());
 }
 
 - (BOOL)startSoftwareDecoderCounted {

@@ -7,6 +7,12 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- 2026-12-20, AV1 dav1d start retries respect dropped video (r1219 review 3): a dav1d start retry that was already due
+  could run in the background, before `incomingVideoDropped` was looked at. `Av1SoftwareStartBackoff::mayAttempt(now,
+  incomingVideoDropped)` now refuses while the video is dropped (no decoder is created, no attempt is spent, the retry runs
+  on the first frame after video is shown again; Picture in Picture does not count as dropped). Host test
+  `tests/av1_software_decoder`.
+
 - 2026-12-20, AV1 dav1d fallback fixes from the r1219 recheck (r1219): `TGRTCVideoDecoderAV1` no longer recreates dav1d on
   every frame after a failed `Configure`: starts are spaced out (0.5 s, then 1 s) and end after 3 failures, logged once, with
   the stream staying on VideoToolbox and answering errors (WebRTC rate-limits its own keyframe requests)

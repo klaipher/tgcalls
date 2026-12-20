@@ -14,7 +14,16 @@ public:
     static constexpr int kMaxAttempts = 3;
     static constexpr int64_t kFirstDelayMs = 500;
 
-    // True when the caller may try to start dav1d now.
+    // True when the caller may try to start dav1d now. While the incoming video is dropped (app backgrounded without
+    // Picture in Picture) never: a retry that came due in the background waits, spends no attempt, and runs on the
+    // first frame once video is shown again.
+    bool mayAttempt(int64_t nowMs, bool incomingVideoDropped) const {
+        if (incomingVideoDropped) {
+            return false;
+        }
+        return mayAttempt(nowMs);
+    }
+
     bool mayAttempt(int64_t nowMs) const {
         if (_gaveUp) {
             return false;
