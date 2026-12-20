@@ -52,6 +52,7 @@ Av1VideoToolboxDecoder::~Av1VideoToolboxDecoder() {
 }
 
 bool Av1VideoToolboxDecoder::Decode(const uint8_t *temporalUnit, size_t size, uint32_t rtpTimestamp) {
+    _lastFailure = Av1DecodeFailure::Frame;
     const std::vector<Av1Obu> obus = ParseAv1Obus(temporalUnit, size);
     if (obus.empty()) {
         return false;
@@ -68,6 +69,7 @@ bool Av1VideoToolboxDecoder::Decode(const uint8_t *temporalUnit, size_t size, ui
             auto header = ParseAv1SequenceHeader(obu);
             if (!record.empty() && header && (record != _record || !_session)) {
                 if (!recreateSession(record, header->maxWidth, header->maxHeight, header->fullRange)) {
+                    _lastFailure = Av1DecodeFailure::Session;
                     return false;
                 }
             }
@@ -75,6 +77,7 @@ bool Av1VideoToolboxDecoder::Decode(const uint8_t *temporalUnit, size_t size, ui
         sample.insert(sample.end(), obu.data, obu.data + obu.size);
     }
     if (!_session || sample.empty()) {
+        _lastFailure = Av1DecodeFailure::NeedsKeyframe;
         return false;
     }
 
@@ -98,6 +101,7 @@ bool Av1VideoToolboxDecoder::Decode(const uint8_t *temporalUnit, size_t size, ui
     _context->status = noErr;
     status = VTDecompressionSessionDecodeFrame(_session, sampleBuffer, 0,
                                                reinterpret_cast<void *>(uintptr_t(rtpTimestamp)), nullptr);
+    bool sessionLost = false;
     if (status == kVTInvalidSessionErr) {
         // The system invalidates sessions while the app is in the background: rebuild from the current record and
         // retry once, as the H.264/H.265 decoders do.
@@ -107,13 +111,21 @@ bool Av1VideoToolboxDecoder::Decode(const uint8_t *temporalUnit, size_t size, ui
             status = VTDecompressionSessionDecodeFrame(_session, sampleBuffer, 0,
                                                        reinterpret_cast<void *>(uintptr_t(rtpTimestamp)), nullptr);
         }
+        // Still invalid after one rebuild (or no rebuild possible): VideoToolbox will not recover, so the caller
+        // moves to software instead of retrying every frame.
+        sessionLost = status == kVTInvalidSessionErr || !_session;
     }
     CFRelease(sampleBuffer);
     if (status != noErr) {
         RTC_LOG(LS_ERROR) << "Av1VideoToolboxDecoder: VTDecompressionSessionDecodeFrame failed, status " << status;
+        _lastFailure = sessionLost ? Av1DecodeFailure::Session : Av1DecodeFailure::Frame;
         return false;
     }
-    return _context->status == noErr;
+    if (_context->status != noErr) {
+        return false;
+    }
+    _lastFailure = Av1DecodeFailure::None;
+    return true;
 }
 
 bool Av1VideoToolboxDecoder::recreateSession(const std::vector<uint8_t> &record, uint32_t width, uint32_t height,

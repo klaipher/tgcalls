@@ -1,6 +1,8 @@
 #ifndef TGCALLS_PLATFORM_DARWIN_AV1VIDEOTOOLBOXDECODER_H
 #define TGCALLS_PLATFORM_DARWIN_AV1VIDEOTOOLBOXDECODER_H
 
+#include "av1/Av1DecoderFallbackPolicy.h"
+
 #include <CoreMedia/CoreMedia.h>
 #include <CoreVideo/CoreVideo.h>
 #include <VideoToolbox/VideoToolbox.h>
@@ -32,6 +34,9 @@ public:
     // False when the frame could not be decoded, including a frame before any sequence header (a keyframe is needed).
     bool Decode(const uint8_t *temporalUnit, size_t size, uint32_t rtpTimestamp);
 
+    // Why the last Decode returned false (None after a success), for the fallback to software.
+    Av1DecodeFailure lastFailure() const { return _lastFailure; }
+
     struct CallbackContext {
         Output output;
         OSStatus status = 0;
@@ -46,6 +51,7 @@ private:
     uint32_t _width = 0;
     uint32_t _height = 0;
     bool _fullRange = false;
+    Av1DecodeFailure _lastFailure = Av1DecodeFailure::None;
     CMVideoFormatDescriptionRef _format = nullptr;
     VTDecompressionSessionRef _session = nullptr;
 };
