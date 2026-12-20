@@ -29,6 +29,12 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Upstream: no.
 - Sync: iOS BUILD points at `tgcalls/ios/`; content was moved byte-identical.
 
+### AV1 decoder fallback (iOS)
+- What: `TGRTCVideoDecoderAV1` falls back from VideoToolbox AV1 to dav1d for the rest of a call after repeated hardware failures (`av1/Av1DecoderFallbackPolicy.h`), with dav1d output as NV12 pixel buffers.
+- Where: `platform/darwin/TGRTCVideoDecoderAV1.mm`, `av1/Av1DecoderFallbackPolicy.h`, `tests/av1_decoder_fallback/`. The Mac excludes this file (Package.swift).
+- Upstream: no.
+- Sync: keep on top of upstream's AV1 decoder factory when it changes.
+
 ### Call policies and runtime switches
 - What: `CallsRuntimeSwitches` (one switch class), `CallPowerPolicy`, `CallSystemPolicy`, `AudioCallPolicy`: quieter timers,
   deadline-based livestream render loop, hidden-livestream decode suspend, local outgoing camera cap, group noise mode,

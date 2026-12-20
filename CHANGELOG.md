@@ -7,6 +7,13 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- 2026-12-20, AV1 calls fall back to dav1d (r1219, 78fa256, 50cb101): `TGRTCVideoDecoderAV1` wraps the VideoToolbox AV1
+  decoder and a dav1d decoder behind `Av1DecoderFallbackPolicy`. After repeated VideoToolbox failures (a lost session counts
+  only after 3 in a row with no decoded frame in between, and not while the app reports incoming video dropped in the
+  background) it switches to dav1d for the rest of the stream and asks for a keyframe; the switch survives `releaseDecoder`.
+  dav1d frames are converted to NV12 `CVPixelBuffer`s from a pool (420f for full range, 420v otherwise), the same buffer type
+  VideoToolbox gives, so the 1:1 call view shows them. Host test `tests/av1_decoder_fallback`. macOS still excludes this file.
+
 - 2026-12-19, macOS screen sharing on ScreenCaptureKit only (r1219, 1bb43c8, d08746c): the picker tiles (0.5 fps) take one
   `SCScreenshotManager` image per tick at tile size x2 (BGRA, never above the content, a multiple of 4, one request in flight,
   one shared `SCShareableContent` cache refreshed once before a source counts as missing, a fatal error reported once). The
