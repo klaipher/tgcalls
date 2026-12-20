@@ -11,7 +11,8 @@ enum class Av1DecodeFailure {
     NeedsKeyframe,
     // This frame failed (VideoToolbox status, bad sample); the session may still be fine.
     Frame,
-    // The session cannot be had: creation failed, or it stayed invalid after a rebuild.
+    // The session cannot be had: creation failed, or it stayed invalid after a rebuild. Can be a passing state (the
+    // system invalidates sessions around a background trip), so it switches only when it repeats.
     Session,
 };
 
@@ -21,6 +22,7 @@ enum class Av1DecodeFailure {
 class Av1DecoderFallbackPolicy {
 public:
     static constexpr int kMaxConsecutiveFrameFailures = 3;
+    static constexpr int kMaxConsecutiveSessionFailures = 3;
 
     // Feeds one VideoToolbox result; true when the decoder must switch to software now (and stays switched).
     bool noteResult(Av1DecodeFailure failure) {
@@ -30,6 +32,7 @@ public:
         switch (failure) {
         case Av1DecodeFailure::None:
             _consecutiveFailures = 0;
+            _consecutiveSessionFailures = 0;
             return false;
         case Av1DecodeFailure::NeedsKeyframe:
             return false;
@@ -40,6 +43,11 @@ public:
             }
             break;
         case Av1DecodeFailure::Session:
+            // Repeated without a single decoded frame in between; a rebuild that works resets it through None.
+            _consecutiveSessionFailures += 1;
+            if (_consecutiveSessionFailures < kMaxConsecutiveSessionFailures) {
+                return false;
+            }
             break;
         }
         _switched = true;
@@ -50,6 +58,7 @@ public:
 
 private:
     int _consecutiveFailures = 0;
+    int _consecutiveSessionFailures = 0;
     bool _switched = false;
 };
 

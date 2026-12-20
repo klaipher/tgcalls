@@ -48,14 +48,33 @@ void TestAMissingKeyframeNeverCounts() {
     CHECK_TRUE(policy.noteResult(Av1DecodeFailure::Frame));
 }
 
-void TestASessionFailureSwitchesAtOnce() {
+void TestRepeatedSessionFailuresSwitchOnlyAtTheThreshold() {
     Av1DecoderFallbackPolicy policy;
+    for (int i = 0; i < Av1DecoderFallbackPolicy::kMaxConsecutiveSessionFailures - 1; i++) {
+        CHECK_TRUE(!policy.noteResult(Av1DecodeFailure::Session));
+    }
+    CHECK_TRUE(!policy.switched());
     CHECK_TRUE(policy.noteResult(Av1DecodeFailure::Session));
     CHECK_TRUE(policy.switched());
 }
 
+void TestABackgroundInvalidSessionDoesNotSwitch() {
+    // An invalid session after a background trip, then a rebuilt session that decodes: stays on VideoToolbox, however
+    // often it happens over a long call.
+    Av1DecoderFallbackPolicy policy;
+    for (int trip = 0; trip < 10; trip++) {
+        CHECK_TRUE(!policy.noteResult(Av1DecodeFailure::Session));
+        CHECK_TRUE(!policy.noteResult(Av1DecodeFailure::Session));
+        CHECK_TRUE(!policy.noteResult(Av1DecodeFailure::NeedsKeyframe));
+        CHECK_TRUE(!policy.noteResult(Av1DecodeFailure::None));
+    }
+    CHECK_TRUE(!policy.switched());
+}
+
 void TestTheSwitchHappensOnce() {
     Av1DecoderFallbackPolicy policy;
+    CHECK_TRUE(!policy.noteResult(Av1DecodeFailure::Session));
+    CHECK_TRUE(!policy.noteResult(Av1DecodeFailure::Session));
     CHECK_TRUE(policy.noteResult(Av1DecodeFailure::Session));
     CHECK_TRUE(!policy.noteResult(Av1DecodeFailure::Session));
     CHECK_TRUE(!policy.noteResult(Av1DecodeFailure::Frame));
@@ -69,7 +88,8 @@ int main() {
     TestThreeConsecutiveFrameFailuresSwitch();
     TestASuccessResetsTheCount();
     TestAMissingKeyframeNeverCounts();
-    TestASessionFailureSwitchesAtOnce();
+    TestRepeatedSessionFailuresSwitchOnlyAtTheThreshold();
+    TestABackgroundInvalidSessionDoesNotSwitch();
     TestTheSwitchHappensOnce();
     if (g_failures == 0) {
         std::printf("av1_decoder_fallback tests passed\n");

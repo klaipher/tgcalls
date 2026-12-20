@@ -15,6 +15,9 @@
 #include "modules/video_coding/codecs/av1/dav1d_decoder.h"
 #include "sdk/objc/native/api/video_frame_buffer.h"
 
+#include "third_party/libyuv/include/libyuv.h"
+
+#include "CallsRuntimeSwitches.h"
 #include "av1/Av1DecoderFallbackPolicy.h"
 #include "platform/darwin/Av1VideoToolboxDecoder.h"
 
@@ -47,6 +50,12 @@ private:
     tgcalls::Av1DecoderFallbackPolicy _policy;
     std::unique_ptr<webrtc::VideoDecoder> _software;
     std::unique_ptr<SoftwareSink> _softwareSink;
+    // NV12 buffers for dav1d's output: the 1:1 call sinks (GroupCallVideoSink, VideoSampleBufferView) only take
+    // CVPixelBuffer-backed native frames, as VideoToolbox gives, and drop an I420 native buffer.
+    CVPixelBufferPoolRef _pixelBufferPool;
+    int _poolWidth;
+    int _poolHeight;
+    OSType _poolFormat;
     int _numberOfCores;
     RTCVideoDecoderCallback _callback;
 }
@@ -55,8 +64,74 @@ private:
     self = [super init];
     if (self != nil) {
         _numberOfCores = 1;
+        _pixelBufferPool = nullptr;
+        _poolWidth = 0;
+        _poolHeight = 0;
+        _poolFormat = 0;
     }
     return self;
+}
+
+- (void)releasePixelBufferPool {
+    if (_pixelBufferPool) {
+        CVPixelBufferPoolRelease(_pixelBufferPool);
+        _pixelBufferPool = nullptr;
+    }
+    _poolWidth = 0;
+    _poolHeight = 0;
+    _poolFormat = 0;
+}
+
+// dav1d's I420 (or I444, through ToI420) frame as an NV12 pixel buffer, +1 retained, or null when it cannot be made.
+// Full range only when the stream says so; AV1 without colour information is limited range.
+- (CVPixelBufferRef)newNV12PixelBufferFromFrame:(const webrtc::VideoFrame &)frame {
+    webrtc::scoped_refptr<webrtc::I420BufferInterface> i420 = frame.video_frame_buffer()->ToI420();
+    if (!i420 || i420->width() <= 0 || i420->height() <= 0) {
+        return nullptr;
+    }
+    const int width = i420->width();
+    const int height = i420->height();
+    const bool fullRange = frame.color_space() && frame.color_space()->range() == webrtc::ColorSpace::RangeID::kFull;
+    const OSType format = fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+                                    : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    if (!_pixelBufferPool || _poolWidth != width || _poolHeight != height || _poolFormat != format) {
+        [self releasePixelBufferPool];
+        NSDictionary *attributes = @{
+            (id)kCVPixelBufferPixelFormatTypeKey: @(format),
+            (id)kCVPixelBufferWidthKey: @(width),
+            (id)kCVPixelBufferHeightKey: @(height),
+            (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
+        };
+        CVPixelBufferPoolRef pool = nullptr;
+        if (CVPixelBufferPoolCreate(nullptr, nullptr, (__bridge CFDictionaryRef)attributes, &pool) != kCVReturnSuccess || !pool) {
+            return nullptr;
+        }
+        _pixelBufferPool = pool;
+        _poolWidth = width;
+        _poolHeight = height;
+        _poolFormat = format;
+    }
+    CVPixelBufferRef pixelBuffer = nullptr;
+    if (CVPixelBufferPoolCreatePixelBuffer(nullptr, _pixelBufferPool, &pixelBuffer) != kCVReturnSuccess || !pixelBuffer) {
+        return nullptr;
+    }
+    if (CVPixelBufferLockBaseAddress(pixelBuffer, 0) != kCVReturnSuccess) {
+        CVPixelBufferRelease(pixelBuffer);
+        return nullptr;
+    }
+    uint8_t *yPlane = (uint8_t *)CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0);
+    uint8_t *uvPlane = (uint8_t *)CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1);
+    const int result = (yPlane && uvPlane)
+        ? libyuv::I420ToNV12(i420->DataY(), i420->StrideY(), i420->DataU(), i420->StrideU(), i420->DataV(),
+                             i420->StrideV(), yPlane, (int)CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0), uvPlane,
+                             (int)CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1), width, height)
+        : -1;
+    CVPixelBufferUnlockBaseAddress(pixelBuffer, 0);
+    if (result != 0) {
+        CVPixelBufferRelease(pixelBuffer);
+        return nullptr;
+    }
+    return pixelBuffer;
 }
 
 - (NSInteger)startDecodeWithNumberOfCores:(int)numberOfCores {
@@ -84,10 +159,13 @@ private:
     }
     __unsafe_unretained TGRTCVideoDecoderAV1 *unretainedSelf = self;
     _softwareSink = std::make_unique<SoftwareSink>([unretainedSelf](webrtc::VideoFrame &frame) {
-        id<RTCVideoFrameBuffer> buffer = webrtc::NativeToObjCVideoFrameBuffer(frame.video_frame_buffer());
-        if (!buffer) {
+        CVPixelBufferRef pixelBuffer = [unretainedSelf newNV12PixelBufferFromFrame:frame];
+        if (!pixelBuffer) {
+            RTC_LOG(LS_WARNING) << "TGRTCVideoDecoderAV1: dav1d frame could not be converted, dropped";
             return;
         }
+        RTCCVPixelBuffer *buffer = [[RTCCVPixelBuffer alloc] initWithPixelBuffer:pixelBuffer];
+        CVPixelBufferRelease(pixelBuffer);
         RTCVideoFrame *objcFrame = [[RTCVideoFrame alloc] initWithBuffer:buffer
                                                                 rotation:RTCVideoRotation_0
                                                              timeStampNs:webrtc::TimeNanos()];
@@ -117,6 +195,15 @@ private:
     if (!inputImage.buffer || inputImage.buffer.length == 0) {
         return WEBRTC_VIDEO_CODEC_ERR_PARAMETER;
     }
+    if (!_software && _policy.switched()) {
+        // The decision outlives a Release (WebRTC reuses this object when the payload type changes and comes back):
+        // VideoToolbox already failed for this stream, so start dav1d directly. The first frame is answered with an
+        // error so WebRTC asks for the keyframe dav1d starts from.
+        if ([self startSoftwareDecoder]) {
+            _decoder.reset();
+            return WEBRTC_VIDEO_CODEC_ERROR;
+        }
+    }
     if (_software) {
         return [self decodeSoftware:inputImage];
     }
@@ -138,7 +225,14 @@ private:
         });
     }
     if (!_decoder->Decode((const uint8_t *)inputImage.buffer.bytes, inputImage.buffer.length, (uint32_t)inputImage.timeStamp)) {
-        if (_policy.noteResult(_decoder->lastFailure())) {
+        // The system invalidates VideoToolbox sessions while the app is in the background (the app reports the 1:1
+        // call as backgrounded without Picture in Picture), and decoding goes on there: those failures are expected
+        // and never count; the session is rebuilt on the first frame back.
+        tgcalls::Av1DecodeFailure failure = _decoder->lastFailure();
+        if (tgcalls::CallsRuntimeSwitches::incomingVideoDropped()) {
+            failure = tgcalls::Av1DecodeFailure::NeedsKeyframe;
+        }
+        if (_policy.noteResult(failure)) {
             RTC_LOG(LS_WARNING) << "TGRTCVideoDecoderAV1: VideoToolbox failed, continuing on dav1d";
             if ([self startSoftwareDecoder]) {
                 _decoder.reset();
@@ -165,6 +259,7 @@ private:
         _software.reset();
     }
     _softwareSink.reset();
+    [self releasePixelBufferPool];
     _callback = nil;
     return WEBRTC_VIDEO_CODEC_OK;
 }
@@ -172,6 +267,7 @@ private:
 - (void)dealloc {
     _decoder.reset();
     _software.reset();
+    [self releasePixelBufferPool];
 }
 
 - (NSString *)implementationName {
