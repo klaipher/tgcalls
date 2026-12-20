@@ -7,6 +7,9 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- 2026-12-20, platform floor 26 (Nanogram owner decision): every Package.swift here declares 26 (macOS, and iOS where listed), the
+  apps' own minimum, so SwiftPM test builds compile like the app.
+
 - 2026-12-20, AV1 dav1d start retries respect dropped video (r1219 review 3): a dav1d start retry that was already due
   could run in the background, before `incomingVideoDropped` was looked at. `Av1SoftwareStartBackoff::mayAttempt(now,
   incomingVideoDropped)` now refuses while the video is dropped (no decoder is created, no attempt is spent, the retry runs

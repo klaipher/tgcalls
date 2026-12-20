@@ -5,7 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "TgVoipWebrtc",
-    platforms: [.macOS(.v10_13)],
+    platforms: [.macOS("26.0")],
     products: [
         .library(
             name: "TgVoipWebrtc",
