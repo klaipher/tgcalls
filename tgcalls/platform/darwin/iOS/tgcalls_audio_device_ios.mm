@@ -390,8 +390,18 @@ void AudioDeviceIOS::OnChangedOutputVolume() {
 void AudioDeviceIOS::setTone(std::shared_ptr<tgcalls::CallAudioTone> tone) {
     RTC_DCHECK(thread_);
     thread_->PostTask(SafeTask(safety_, [this, tone] {
+        std::shared_ptr<tgcalls::CallAudioTone> retired;
+        std::shared_ptr<tgcalls::CallAudioTone> replacedEarlier = std::move(_replacedTone);
+        while (_toneLock.test_and_set(std::memory_order_acquire)) {
+        }
+        // The playout callback may still hold the tone being replaced for the rest of one buffer, so it is kept
+        // until the next setTone instead of being released now.
+        _replacedTone = std::move(_tone);
+        retired = std::move(_retiredTone);
         _tone = tone;
-        _hasTone.store(true);
+        _hasTone.store(tone != nullptr);
+        _toneLock.clear(std::memory_order_release);
+        // `retired` and `replacedEarlier` are released here, on this thread.
     }));
 }
 
@@ -512,8 +522,15 @@ OSStatus AudioDeviceIOS::OnGetPlayoutData(AudioUnitRenderActionFlags* flags,
   if (_hasTone.load()) {
       int16_t *mixDestination = static_cast<int16_t*>(audio_buffer->mData);
       
-      auto tone = _tone;
-      if (tone) {
+      std::shared_ptr<tgcalls::CallAudioTone> tone;
+      bool toneReadable = !_toneLock.test_and_set(std::memory_order_acquire);
+      if (toneReadable) {
+          tone = _tone;
+          _toneLock.clear(std::memory_order_release);
+      }
+      if (!toneReadable) {
+          // setTone is swapping the tone right now: this buffer plays without it.
+      } else if (tone) {
           size_t destinationOffset = 0;
           size_t destinationMax = num_frames * audio_buffer->mNumberChannels;
           std::vector<int16_t> const &samples = tone->samples();
@@ -537,9 +554,16 @@ OSStatus AudioDeviceIOS::OnGetPlayoutData(AudioUnitRenderActionFlags* flags,
               }
               if (toneOffset >= samples.size()) {
                   if (tone->loopCount() <= 1) {
-                      _tone.reset();
+                      // Retire exactly this tone (a newer one set meanwhile stays), keeping a reference in
+                      // `_retiredTone` so the samples are freed by the next setTone on `thread_`, not here.
+                      if (!_toneLock.test_and_set(std::memory_order_acquire)) {
+                          if (_tone == tone) {
+                              _retiredTone = std::move(_tone);
+                              _hasTone.store(false);
+                          }
+                          _toneLock.clear(std::memory_order_release);
+                      }
                       tone.reset();
-                      _hasTone.store(false);
                       break;
                   } else {
                       tone->setLoopCount(tone->loopCount() - 1);
@@ -550,9 +574,9 @@ OSStatus AudioDeviceIOS::OnGetPlayoutData(AudioUnitRenderActionFlags* flags,
           if (tone) {
               tone->setOffset(toneOffset);
           }
-      } else {
-          _hasTone.store(false);
       }
+      // No `_hasTone = false` for an empty slot here: setTone may have just stored a new tone, and only setTone
+      // and the retirement above (both under `_toneLock`) change the flag.
   }
 
   // Debug: TG_CALL_PLAYOUT_WAV=1 (StartPlayoutRecordingIfRequested). Sequentially consistent with

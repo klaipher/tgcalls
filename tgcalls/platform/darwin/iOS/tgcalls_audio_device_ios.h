@@ -317,7 +317,16 @@ class AudioDeviceIOS : public AudioDeviceGeneric,
       PendingTaskSafetyFlag::Create();
                            
   std::atomic<bool> _hasTone;
+  // `_tone` is set on `thread_` and read on the real-time playout thread. Both touch it only while holding
+  // `_toneLock`, a spin flag: `setTone` holds it for a pointer swap, and the playout callback only tries it and
+  // skips the tone for one buffer when it is taken, so the audio thread never waits. A finished tone moves into
+  // `_retiredTone` and a replaced tone into `_replacedTone`, both released by a later `setTone` on `thread_`, so a
+  // tone's samples are not freed on the audio thread.
+  std::atomic_flag _toneLock = ATOMIC_FLAG_INIT;
   std::shared_ptr<tgcalls::CallAudioTone> _tone;
+  std::shared_ptr<tgcalls::CallAudioTone> _retiredTone;
+  // Only on `thread_`: the tone setTone replaced last time, released by the setTone after it.
+  std::shared_ptr<tgcalls::CallAudioTone> _replacedTone;
                            
   bool isBufferPlaying_ = false;
   bool isBufferRecording_ = false;
