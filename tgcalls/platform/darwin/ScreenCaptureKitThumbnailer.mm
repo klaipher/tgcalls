@@ -125,7 +125,7 @@ webrtc::BasicDesktopFrame *frameFromImage(CGImageRef image) {
     }
     auto *frame = new webrtc::BasicDesktopFrame(webrtc::DesktopSize((int)width, (int)height));
     CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef context = CGBitmapContextCreate(frame->data(), width, height, 8, (size_t)frame->stride(), colorSpace, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGContextRef context = CGBitmapContextCreate(frame->data(), width, height, 8, (size_t)frame->stride(), colorSpace, (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
     CGColorSpaceRelease(colorSpace);
     if (context == nullptr) {
         delete frame;
@@ -282,8 +282,7 @@ private:
     std::shared_ptr<StreamState> _state;
 };
 
-API_AVAILABLE(macos(12.3))
-class StreamThumbnailImpl final : public StreamThumbnail {
+class API_AVAILABLE(macos(12.3)) StreamThumbnailImpl final : public StreamThumbnail {
 public:
     StreamThumbnailImpl(
         DesktopCaptureSource source,

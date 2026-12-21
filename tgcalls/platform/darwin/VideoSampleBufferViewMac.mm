@@ -375,7 +375,7 @@ bool CopyVideoFrameToNV12PixelBuffer(id<RTC_OBJC_TYPE(RTCI420Buffer)> frameBuffe
     id<RTC_OBJC_TYPE(RTCI420Buffer)> buffer = [frame.buffer toI420];
     CMSampleBufferRef sampleBuffer = [self createSampleBufferFromBuffer:buffer];
     if (sampleBuffer) {
-        [_sampleBufferLayer enqueueSampleBuffer:sampleBuffer];
+        [_sampleBufferLayer.sampleBufferRenderer enqueueSampleBuffer:sampleBuffer];
         CFRelease(sampleBuffer);
         if (!_firstFrameReceivedReported && _onFirstFrameReceived) {
             _firstFrameReceivedReported = true;
