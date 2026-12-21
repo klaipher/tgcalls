@@ -12,7 +12,10 @@ public:
     }
 
 public:
-    std::vector<int16_t> const samples() const {
+    // A reference: the playout callback reads this on the real-time audio thread every I/O buffer, and a copy
+    // there allocated and copied the whole tone (about 580 KB for the ringback) each time, which made the tone
+    // crackle and stutter whenever the allocator was slow.
+    std::vector<int16_t> const &samples() const {
         return _samples;
     }
 

@@ -7,6 +7,8 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **iOS call tones no longer crackle** (2026-12-21, r1219, owner report on build 202612210206: the ringback knocks and wheezes on the iPhone). `CallAudioTone::samples()` returned the tone by value, so the playout callback (`AudioDeviceIOS::OnGetPlayoutData`, real-time audio thread, every I/O buffer) allocated and copied the whole tone (~580 KB for the ringback) on each call; it now returns a const reference, and a `static_assert` in the callback keeps it that way. Upstream has the same copy.
+
 - 2026-12-21, Darwin warnings at the macOS 26 floor: the thumbnailer's bitmap info casts `kCGImageAlphaPremultipliedFirst` to `CGBitmapInfo` before OR-ing the byte order, its `API_AVAILABLE` sits after `class` (where the compiler applies it), and `VideoSampleBufferViewMac` enqueues through `sampleBufferRenderer` instead of the deprecated layer method.
 
 - 2026-12-20, platform floor 26 (Nanogram owner decision): every Package.swift here declares 26 (macOS, and iOS where listed), the

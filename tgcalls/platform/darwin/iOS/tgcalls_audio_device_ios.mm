@@ -13,6 +13,9 @@
 
 #include "tgcalls_audio_device_ios.h"
 
+#include <type_traits>
+#include <utility>
+
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -503,6 +506,9 @@ OSStatus AudioDeviceIOS::OnGetPlayoutData(AudioUnitRenderActionFlags* flags,
     memset(audio_buffer->mData, 0, num_frames * audio_buffer->mNumberChannels * sizeof(int16_t));
   }
 
+  // The render callback must not allocate: the tone is read in place.
+  static_assert(std::is_lvalue_reference<decltype(std::declval<tgcalls::CallAudioTone const &>().samples())>::value,
+                "CallAudioTone::samples() must not copy on the audio thread");
   if (_hasTone.load()) {
       int16_t *mixDestination = static_cast<int16_t*>(audio_buffer->mData);
       
