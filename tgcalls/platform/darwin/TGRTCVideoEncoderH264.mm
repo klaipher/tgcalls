@@ -844,7 +844,7 @@ static_assert(kVTInvalidSessionErr == tgcalls::kStatusInvalidSession && kVTVideo
   SetVTSessionProperty(_compressionSession, kVTCompressionPropertyKey_AllowFrameReordering, false);
   if (_screenContent) {
     // See initWithCodecInfo:screenContent:.
-    if (@available(iOS 15.0, macOS 12.0, *)) {
+    if (@available(iOS 15.0, macOS 13.0, *)) {
       const int32_t minimumQp = 20;
       CFNumberRef value = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &minimumQp);
       OSStatus status = VTSessionSetProperty(_compressionSession, kVTCompressionPropertyKey_MinAllowedFrameQP, value);

@@ -1,6 +1,7 @@
 #ifndef TGCALLS_GROUP_AUDIO_CAPTURE_POST_PROCESSOR_H
 #define TGCALLS_GROUP_AUDIO_CAPTURE_POST_PROCESSOR_H
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -62,7 +63,7 @@ struct NoiseSuppressionConfiguration {
 
     }
 
-    bool isEnabled = false;
+    std::atomic<bool> isEnabled{false};
 };
 
 #if USE_RNNOISE

@@ -19,6 +19,7 @@
 #include "v2/Signaling.h"
 #include "v2/ContentNegotiation.h"
 #include "group/ScreencastSendParameters.h"
+#include "group/GroupExternalAudio.h"
 
 #include "CodecSelectHelper.h"
 #include "platform/PlatformInterface.h"
@@ -484,6 +485,7 @@ public:
         webrtc::RtpTransport *rtpTransport,
         webrtc::UniqueRandomIdGenerator *randomIdGenerator,
         signaling::MediaContent const &mediaContent,
+        float volume,
         std::function<void(float, float)> onAudioLevelsUpdated,
         std::shared_ptr<Threads> threads) :
     _threads(threads),
@@ -539,12 +541,13 @@ public:
         streamParams.set_stream_ids({ streamId });
         incomingAudioDescription->AddStream(streamParams);
 
-        threads->getWorkerThread()->BlockingCall([this, &outgoingAudioDescription, &incomingAudioDescription, onAudioLevelsUpdated = std::move(onAudioLevelsUpdated), ssrc = mediaContent.ssrc]() {
+        threads->getWorkerThread()->BlockingCall([this, &outgoingAudioDescription, &incomingAudioDescription, onAudioLevelsUpdated = std::move(onAudioLevelsUpdated), ssrc = mediaContent.ssrc, volume]() {
             disablePayloadTypeDemuxing(_audioChannel);
             setLocalContent(_audioChannel, outgoingAudioDescription.get(), webrtc::SdpType::kOffer);
             setRemoteContent(_audioChannel, incomingAudioDescription.get(), webrtc::SdpType::kAnswer);
 
             std::unique_ptr<AudioSinkImpl> audioLevelSink(new AudioSinkImpl(std::move(onAudioLevelsUpdated)));
+            _audioChannel->receive_channel()->SetOutputVolume(ssrc, volume);
             _audioChannel->receive_channel()->SetRawAudioSink(ssrc, std::move(audioLevelSink));
         });
 
@@ -584,7 +587,9 @@ public:
     }
 
     void setVolume(double value) {
-        _audioChannel->receive_channel()->SetOutputVolume(_ssrc, value);
+        _threads->getWorkerThread()->BlockingCall([&] {
+            _audioChannel->receive_channel()->SetOutputVolume(_ssrc, value);
+        });
     }
 
     void updateActivity() {
@@ -1369,6 +1374,7 @@ public:
         {
             // Nanogram: digital AGC2 when the call audio policy asks for it (AudioCallPolicy.h).
             webrtc::BuiltinAudioProcessingBuilder builder;
+            builder.SetCapturePostProcessing(std::make_unique<AudioInjectionPostProcessor>(&_externalAudioSamples, &_externalAudioSamplesMutex));
             webrtc::AudioProcessing::Config apmConfig;
             if (audiopolicy::applyDigitalMicGain(apmConfig)) {
                 builder.SetConfig(apmConfig);
@@ -1799,6 +1805,7 @@ public:
                             _rtpTransport,
                             _uniqueRandomIdGenerator.get(),
                             content,
+                            _devicesConfig.outputVolume,
                             _audioLevelsUpdated,
                             _threads
                         ));
@@ -2339,6 +2346,13 @@ public:
 
     }
 
+    void setOutputVolume(float level) {
+        _devicesConfig.outputVolume = level;
+        if (_incomingAudioChannel) {
+            _incomingAudioChannel->setVolume(level);
+        }
+    }
+
     void setMuteMicrophone(bool muteMicrophone) {
         if (_isMicrophoneMuted != muteMicrophone) {
             _isMicrophoneMuted = muteMicrophone;
@@ -2346,9 +2360,16 @@ public:
             if (_outgoingAudioChannel) {
                 _outgoingAudioChannel->setIsMuted(muteMicrophone);
             }
+            if (muteMicrophone) {
+                addExternalAudioSamples({});
+            }
 
             sendMediaState();
         }
+    }
+
+    void addExternalAudioSamples(std::vector<uint8_t> &&samples) {
+        addOneToOneExternalAudioSamples(_externalAudioSamples, _externalAudioSamplesMutex, samples, _isMicrophoneMuted);
     }
 
     void setIncomingVideoOutput(std::weak_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> sink) {
@@ -2563,6 +2584,9 @@ private:
     std::vector<webrtc::Candidate> _pendingIceCandidates;
     bool _isDataChannelOpen = false;
 
+    std::vector<float> _externalAudioSamples;
+    webrtc::Mutex _externalAudioSamplesMutex;
+
     std::unique_ptr<webrtc::RtcEventLogNull> _eventLog;
     std::unique_ptr<webrtc::TaskQueueFactory> _taskQueueFactory;
     std::unique_ptr<webrtc::Call> _call;
@@ -2685,9 +2709,18 @@ void InstanceV2Impl::setInputVolume(float level) {
 }
 
 void InstanceV2Impl::setOutputVolume(float level) {
+    _internal->perform([level](InstanceV2ImplInternal *internal) {
+        internal->setOutputVolume(level);
+    });
 }
 
 void InstanceV2Impl::setAudioOutputDuckingEnabled(bool enabled) {
+}
+
+void InstanceV2Impl::addExternalAudioSamples(std::vector<uint8_t> &&samples) {
+    _internal->perform([samples = std::move(samples)](InstanceV2ImplInternal *internal) mutable {
+        internal->addExternalAudioSamples(std::move(samples));
+    });
 }
 
 void InstanceV2Impl::setAudioOutputGainControlEnabled(bool enabled) {
