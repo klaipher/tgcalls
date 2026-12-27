@@ -159,6 +159,9 @@ class AudioDeviceModuleIOS : public AudioDeviceModule {
   // with Terminate() and retried through Init(), which creates a fresh
   // AudioDeviceIOS, so the tone must outlive the device instance.
   std::shared_ptr<tgcalls::CallAudioTone> lastTone_;
+
+  // Nanogram: the last requested microphone mute, re-applied by Init() for the same reason as the tone.
+  bool lastMicrophoneMute_ = false;
 };
 }  // namespace tgcalls_ios_adm
 }  // namespace webrtc

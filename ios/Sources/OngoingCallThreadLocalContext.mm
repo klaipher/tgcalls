@@ -141,7 +141,11 @@ public:
     
 public:
     virtual webrtc::scoped_refptr<tgcalls::WrappedAudioDeviceModule> audioDeviceModule() = 0;
-    virtual webrtc::scoped_refptr<tgcalls::WrappedAudioDeviceModule> makeChildAudioDeviceModule(bool isActive) = 0;
+    // `isMuted` is a call's microphone mute when its engine does not pass it to the device (the 1:1 engines): the call
+    // stores it and then asks for refreshMicrophoneMute(). Null: the engine calls SetMicrophoneMute on the child.
+    virtual webrtc::scoped_refptr<tgcalls::WrappedAudioDeviceModule> makeChildAudioDeviceModule(bool isActive, std::shared_ptr<std::atomic<bool>> isMuted) = 0;
+    // Mutes the microphone in the system while every call on the device is muted.
+    virtual void refreshMicrophoneMute() = 0;
     // Starts the real device, retrying a bounded number of times on failure. Idempotent once running.
     virtual void start() = 0;
     // Stops the real device for good; later start() calls are ignored.
@@ -152,8 +156,9 @@ public:
 
 class WrappedAudioDeviceModuleIOS : public tgcalls::DefaultWrappedAudioDeviceModule, public webrtc::AudioTransport {
 public:
-    WrappedAudioDeviceModuleIOS(webrtc::scoped_refptr<webrtc::AudioDeviceModule> impl) :
-    tgcalls::DefaultWrappedAudioDeviceModule(impl) {
+    WrappedAudioDeviceModuleIOS(webrtc::scoped_refptr<webrtc::AudioDeviceModule> impl, bool usesSystemMute) :
+    tgcalls::DefaultWrappedAudioDeviceModule(impl),
+    _usesSystemMute(usesSystemMute) {
     }
 
     virtual ~WrappedAudioDeviceModuleIOS() {
@@ -164,8 +169,36 @@ public:
         return 0;
     }
     
-    void UpdateAudioCallback(webrtc::AudioTransport *previousAudioCallback, webrtc::AudioTransport *audioCallback, bool isActive) {
-        _mixer.updateTransport(previousAudioCallback, audioCallback, isActive);
+    void UpdateAudioCallback(webrtc::AudioTransport *previousAudioCallback, webrtc::AudioTransport *audioCallback, bool isActive, std::shared_ptr<std::atomic<bool>> isMuted) {
+        _mixer.updateTransport(previousAudioCallback, audioCallback, isActive, std::move(isMuted));
+        // A call that joins or leaves changes the answer as much as a mute does.
+        RefreshMicrophoneMute();
+    }
+
+    bool UsesSystemMute() const {
+        return _usesSystemMute;
+    }
+
+    // The system mutes the one microphone all calls share, so it follows the mixer's answer and not one call's mute.
+    void RefreshMicrophoneMute() {
+        if (!_usesSystemMute) {
+            return;
+        }
+        auto workerThread = tgcalls::StaticThreads::getThreads()->getWorkerThread();
+        if (!workerThread->IsCurrent()) {
+            workerThread->PostTask([self = webrtc::scoped_refptr<WrappedAudioDeviceModuleIOS>(this)]() {
+                self->RefreshMicrophoneMute();
+            });
+            return;
+        }
+        const bool isMuted = _mixer.isMicrophoneMuted();
+        if (_isSystemMuted == isMuted) {
+            return;
+        }
+        _isSystemMuted = isMuted;
+        RTC_LOG(LS_WARNING) << "SharedAudioDeviceModule: system microphone mute -> " << isMuted;
+        // Kept by the device until its next Init() when it is not running yet.
+        WrappedInstance()->SetMicrophoneMute(isMuted);
     }
 
     void UpdateAudioCallbackIsActive(webrtc::AudioTransport *audioCallback, bool isActive) {
@@ -667,21 +700,25 @@ public:
     
 private:
     bool _isStarted = false;
+    const bool _usesSystemMute;
+    // Worker thread.
+    bool _isSystemMuted = false;
     tgcalls_ios::SharedAudioDeviceMixer _mixer;
 };
 
 class WrappedChildAudioDeviceModule : public tgcalls::DefaultWrappedAudioDeviceModule {
 public:
-    WrappedChildAudioDeviceModule(webrtc::scoped_refptr<WrappedAudioDeviceModuleIOS> impl, bool isActive) :
+    WrappedChildAudioDeviceModule(webrtc::scoped_refptr<WrappedAudioDeviceModuleIOS> impl, bool isActive, std::shared_ptr<std::atomic<bool>> isMuted) :
     tgcalls::DefaultWrappedAudioDeviceModule(impl),
-    _isActive(isActive) {
+    _isActive(isActive),
+    _isMuted(isMuted ? std::move(isMuted) : std::make_shared<std::atomic<bool>>(false)) {
     }
     
     virtual ~WrappedChildAudioDeviceModule() {
         if (_audioCallback) {
             auto previousAudioCallback = _audioCallback;
             _audioCallback = nullptr;
-            ((WrappedAudioDeviceModuleIOS *)WrappedInstance().get())->UpdateAudioCallback(previousAudioCallback, nullptr, false);
+            ((WrappedAudioDeviceModuleIOS *)WrappedInstance().get())->UpdateAudioCallback(previousAudioCallback, nullptr, false, nullptr);
         }
     }
     
@@ -690,8 +727,29 @@ public:
         _audioCallback = audioCallback;
 
         // Registered whether active or not: an inactive child joins the mix when setIsActive(true) arrives.
-        ((WrappedAudioDeviceModuleIOS *)WrappedInstance().get())->UpdateAudioCallback(previousAudioCallback, audioCallback, _isActive);
+        ((WrappedAudioDeviceModuleIOS *)WrappedInstance().get())->UpdateAudioCallback(previousAudioCallback, audioCallback, _isActive, _isMuted);
 
+        return 0;
+    }
+
+    // The group engines mute through the device; the shared device decides what that means for the microphone.
+    virtual int32_t MicrophoneMuteIsAvailable(bool *available) override {
+        if (available) {
+            *available = ((WrappedAudioDeviceModuleIOS *)WrappedInstance().get())->UsesSystemMute();
+        }
+        return 0;
+    }
+
+    virtual int32_t SetMicrophoneMute(bool enable) override {
+        _isMuted->store(enable);
+        ((WrappedAudioDeviceModuleIOS *)WrappedInstance().get())->RefreshMicrophoneMute();
+        return 0;
+    }
+
+    virtual int32_t MicrophoneMute(bool *enabled) const override {
+        if (enabled) {
+            *enabled = _isMuted->load();
+        }
         return 0;
     }
     
@@ -709,6 +767,7 @@ public:
 private:
     webrtc::AudioTransport *_audioCallback = nullptr;
     bool _isActive = false;
+    const std::shared_ptr<std::atomic<bool>> _isMuted;
 };
 
 class SharedAudioDeviceModuleImpl: public tgcalls::SharedAudioDeviceModule {
@@ -718,13 +777,19 @@ public:
     static constexpr int kMaxConsecutiveStartAttempts = 6;
     static constexpr int kStartRetryIntervalMs = 500;
     
-    SharedAudioDeviceModuleImpl(bool disableAudioInput, bool enableSystemMute, bool legacyBehavior, std::function<void(bool started, std::string const &failure, int failedAttempts)> onStartResult) :
+    SharedAudioDeviceModuleImpl(bool disableAudioInput, bool enableSystemMute, bool legacyBehavior, std::function<void(bool started, std::string const &failure, int failedAttempts)> onStartResult, std::function<void(bool isSpeaking)> onMutedSpeech) :
     _legacyBehavior(legacyBehavior),
     _onStartResult(std::move(onStartResult)) {
         RTC_DCHECK(tgcalls::StaticThreads::getThreads()->getWorkerThread()->IsCurrent());
         _safety = webrtc::PendingTaskSafetyFlag::Create();
         auto sourceDeviceModule = webrtc::make_ref_counted<webrtc::tgcalls_ios_adm::AudioDeviceModuleIOS>(false, disableAudioInput, enableSystemMute, disableAudioInput ? 2 : 1);
-        _audioDeviceModule = webrtc::make_ref_counted<WrappedAudioDeviceModuleIOS>(sourceDeviceModule);
+        // Copied by the device in Init(), so set before the first start. Only fires while the system mute is on.
+        sourceDeviceModule->mutedSpeechDetectionChanged = ^(bool isSpeaking) {
+            if (onMutedSpeech) {
+                onMutedSpeech(isSpeaking);
+            }
+        };
+        _audioDeviceModule = webrtc::make_ref_counted<WrappedAudioDeviceModuleIOS>(sourceDeviceModule, enableSystemMute && !disableAudioInput);
     }
     
     virtual ~SharedAudioDeviceModuleImpl() override {
@@ -746,8 +811,12 @@ public:
         return _audioDeviceModule;
     }
     
-    webrtc::scoped_refptr<tgcalls::WrappedAudioDeviceModule> makeChildAudioDeviceModule(bool isActive) override {
-        return webrtc::make_ref_counted<WrappedChildAudioDeviceModule>(_audioDeviceModule, isActive);
+    webrtc::scoped_refptr<tgcalls::WrappedAudioDeviceModule> makeChildAudioDeviceModule(bool isActive, std::shared_ptr<std::atomic<bool>> isMuted) override {
+        return webrtc::make_ref_counted<WrappedChildAudioDeviceModule>(_audioDeviceModule, isActive, std::move(isMuted));
+    }
+
+    virtual void refreshMicrophoneMute() override {
+        _audioDeviceModule->RefreshMicrophoneMute();
     }
     
     virtual void start() override {
@@ -856,8 +925,18 @@ static std::atomic<bool> sharedCallAudioDeviceLegacyBehavior{false};
                 handler(started, failure.empty() ? nil : [NSString stringWithUTF8String:failure.c_str()], failedAttempts);
             }
         };
-        _audioDeviceModule.reset(new tgcalls::ThreadLocalObject<tgcalls::SharedAudioDeviceModule>(tgcalls::StaticThreads::getThreads()->getWorkerThread(), [disableRecording, enableSystemMute, legacyBehavior, onStartResult]() mutable {
-            return std::static_pointer_cast<tgcalls::SharedAudioDeviceModule>(std::make_shared<SharedAudioDeviceModuleImpl>(disableRecording, enableSystemMute, legacyBehavior, onStartResult));
+        std::function<void(bool)> onMutedSpeech = [weakSelf](bool isSpeaking) {
+            __strong SharedCallAudioDevice *strongSelf = weakSelf;
+            if (strongSelf == nil) {
+                return;
+            }
+            void (^handler)(bool) = strongSelf.mutedSpeechHandler;
+            if (handler) {
+                handler(isSpeaking);
+            }
+        };
+        _audioDeviceModule.reset(new tgcalls::ThreadLocalObject<tgcalls::SharedAudioDeviceModule>(tgcalls::StaticThreads::getThreads()->getWorkerThread(), [disableRecording, enableSystemMute, legacyBehavior, onStartResult, onMutedSpeech]() mutable {
+            return std::static_pointer_cast<tgcalls::SharedAudioDeviceModule>(std::make_shared<SharedAudioDeviceModuleImpl>(disableRecording, enableSystemMute, legacyBehavior, onStartResult, onMutedSpeech));
         }));
     }
     return self;
@@ -1615,6 +1694,7 @@ tgcalls::VideoCaptureInterfaceObject *GetVideoCaptureAssumingSameThread(tgcalls:
     
     bool _useManualAudioSessionControl;
     SharedCallAudioDevice *_audioDevice;
+    std::shared_ptr<std::atomic<bool>> _isMicrophoneMuted;
     
     int _nextSinkId;
     NSMutableDictionary<NSNumber *, GroupCallVideoSink *> *_sinks;
@@ -1848,6 +1928,7 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
         assert([queue isCurrent]);
         
         _audioDevice = audioDevice;
+        _isMicrophoneMuted = std::make_shared<std::atomic<bool>>(false);
         
         _sinks = [[NSMutableDictionary alloc] init];
         
@@ -2113,9 +2194,9 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
                     return resultModule;
                 }
             },
-            .createWrappedAudioDeviceModule = [audioDeviceModule](webrtc::TaskQueueFactory *taskQueueFactory) -> webrtc::scoped_refptr<tgcalls::WrappedAudioDeviceModule> {
+            .createWrappedAudioDeviceModule = [audioDeviceModule, isMicrophoneMuted = _isMicrophoneMuted](webrtc::TaskQueueFactory *taskQueueFactory) -> webrtc::scoped_refptr<tgcalls::WrappedAudioDeviceModule> {
                 if (audioDeviceModule) {
-                    auto result = audioDeviceModule->getSyncAssumingSameThread()->makeChildAudioDeviceModule(true);
+                    auto result = audioDeviceModule->getSyncAssumingSameThread()->makeChildAudioDeviceModule(true, isMicrophoneMuted);
                     return result;
                 } else {
                     return nullptr;
@@ -2354,6 +2435,14 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
 - (void)setIsMuted:(bool)isMuted {
     if (_tgVoip) {
         _tgVoip->setMuteMicrophone(isMuted);
+    }
+    // The 1:1 engines only stop sending; the shared device is told here, so the system can mute the microphone and
+    // report speech while it is muted.
+    _isMicrophoneMuted->store(isMuted);
+    if (_audioDevice) {
+        [_audioDevice getAudioDeviceModule]->perform([](tgcalls::SharedAudioDeviceModule *audioDeviceModule) {
+            audioDeviceModule->refreshMicrophoneMute();
+        });
     }
 }
 
@@ -2821,7 +2910,7 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
             },
             .createWrappedAudioDeviceModule = [audioDeviceModule, isActiveByDefault, broadcastAudioCore](webrtc::TaskQueueFactory *taskQueueFactory) -> webrtc::scoped_refptr<tgcalls::WrappedAudioDeviceModule> {
                 if (audioDeviceModule) {
-                    auto result = audioDeviceModule->getSyncAssumingSameThread()->makeChildAudioDeviceModule(isActiveByDefault || true);
+                    auto result = audioDeviceModule->getSyncAssumingSameThread()->makeChildAudioDeviceModule(isActiveByDefault || true, nullptr);
                     if (!result) {
                         return result;
                     }

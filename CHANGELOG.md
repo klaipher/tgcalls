@@ -7,6 +7,12 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **iOS: the system mutes the microphone, and reports speech while it is muted** (2026-12-27, r1227). `enableSystemMute` was a dead switch on the shared call device: the children answered "no hardware mute", so `kAUVoiceIOProperty_MuteOutput` was never written and the muted-speech listener, which needs it, never fired. Now:
+  - Every transport in `SharedAudioDeviceMixer` carries its call's mute; the system mute is on only while ALL calls on the device are muted (`isMicrophoneMuted()`), so a conference that joins muted does not silence a 1:1 call that is still talking. The group engines set it through their child device, the 1:1 context through `setIsMuted:` (its engines only stop sending).
+  - The voice processing unit starts unmuted (it started muted, which would have silenced every 1:1 call) and gets the mute whenever it changes, before every start and when it is made again; before, a change during an interruption was lost. `AudioDeviceModuleIOS` keeps a mute requested before `Init()`.
+  - `SharedCallAudioDevice.mutedSpeechHandler` reports the start and end of speech while muted.
+  - Checked: `SharedAudioDeviceMixerTest` (two new tests), `mic_mute_policy_scan`, `clang++ -fsyntax-only` of the four files against the iOS 27 SDK. Not yet run on a device.
+
 - **Telegram's development 0ab4088f merged** (2026-12-26, r1226; 36 upstream commits). What it brings:
   - A crash when a call's transport state changes after the call has stopped (eee7f4c, `UpdateAggregateStates_n`).
   - Relay-only calls no longer look up the other side's host names (4f025c6, `NativeNetworkingImpl::addCandidates` and the candidate filter).

@@ -143,6 +143,9 @@ class VoiceProcessingAudioUnit {
   // Deletes the underlying audio unit.
   void DisposeAudioUnit();
 
+  // Nanogram: writes the mute to the unit (kAUVoiceIOProperty_MuteOutput), whatever state the unit is in.
+  void ApplySystemMute();
+
   // iOS 17+: duck other audio only while speech is active, by the smallest amount. Local.
   void ConfigureOtherAudioDucking();
 
@@ -150,7 +153,8 @@ class VoiceProcessingAudioUnit {
   const bool disable_recording_;
   const int numChannels_;
   bool enableSystemMute_ = false;
-  bool isMicrophoneMuted_ = true;
+  // Unmuted until told otherwise: a 1:1 call that never touches its mute must not start silent.
+  bool isMicrophoneMuted_ = false;
   VoiceProcessingAudioUnitObserver* observer_;
   AudioUnit vpio_unit_;
   VoiceProcessingAudioUnit::State state_;

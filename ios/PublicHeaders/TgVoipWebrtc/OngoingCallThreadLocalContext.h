@@ -75,6 +75,10 @@
 /// with `failedAttempts` counting the failures that preceded it.
 @property (copy, nullable) void (^startResultHandler)(bool started, NSString * _Nullable failure, int failedAttempts);
 
+/// Called on a system audio thread when the user starts (true) or stops (false) speaking while the system mutes the
+/// microphone, which it does while every call on the device is muted. Needs `enableSystemMute`.
+@property (copy, nullable) void (^mutedSpeechHandler)(bool isSpeaking);
+
 - (void)setManualAudioSessionIsActive:(bool)isAudioSessionActive;
 
 - (void)setTone:(CallAudioTone * _Nullable)tone;

@@ -903,6 +903,8 @@ bool AudioDeviceIOS::CreateAudioUnit() {
   RTC_DCHECK(!audio_unit_);
 
   audio_unit_.reset(new VoiceProcessingAudioUnit(bypass_voice_processing_, disable_recording_, enableSystemMute_, numChannels_, this));
+  // Nanogram: the mute outlives the unit, which is made again on every InitPlayOrRecord.
+  audio_unit_->setIsMicrophoneMuted(isMicrophoneMuted_);
   if (!audio_unit_->Init()) {
     audio_unit_.reset();
     return false;

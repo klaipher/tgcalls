@@ -2,10 +2,11 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace tgcalls_ios {
 
-void SharedAudioDeviceMixer::updateTransport(webrtc::AudioTransport *previous, webrtc::AudioTransport *current, bool isActive) {
+void SharedAudioDeviceMixer::updateTransport(webrtc::AudioTransport *previous, webrtc::AudioTransport *current, bool isActive, std::shared_ptr<std::atomic<bool>> isMuted) {
     webrtc::MutexLock lock(&_mutex);
     if (previous && previous != current) {
         _transports.erase(std::remove_if(_transports.begin(), _transports.end(), [previous](Entry const &entry) {
@@ -17,10 +18,11 @@ void SharedAudioDeviceMixer::updateTransport(webrtc::AudioTransport *previous, w
         for (auto &entry : _transports) {
             if (entry.transport == current) {
                 entry.isActive = isActive;
+                entry.isMuted = std::move(isMuted);
                 return;
             }
         }
-        _transports.push_back(Entry{current, isActive});
+        _transports.push_back(Entry{current, isActive, std::move(isMuted)});
     }
 }
 
@@ -31,6 +33,19 @@ void SharedAudioDeviceMixer::setTransportActive(webrtc::AudioTransport *transpor
             entry.isActive = isActive;
         }
     }
+}
+
+bool SharedAudioDeviceMixer::isMicrophoneMuted() {
+    webrtc::MutexLock lock(&_mutex);
+    if (_transports.empty()) {
+        return false;
+    }
+    for (auto const &entry : _transports) {
+        if (!entry.isMuted || !entry.isMuted->load()) {
+            return false;
+        }
+    }
+    return true;
 }
 
 int32_t SharedAudioDeviceMixer::needMorePlayData(size_t nSamples, size_t nBytesPerSample, size_t nChannels, uint32_t samplesPerSec, void *audioSamples, size_t &nSamplesOut, int64_t *elapsed, int64_t *ntp) {

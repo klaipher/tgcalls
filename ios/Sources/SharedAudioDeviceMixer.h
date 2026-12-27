@@ -4,8 +4,10 @@
 #include "modules/audio_device/include/audio_device_defines.h"
 #include "rtc_base/synchronization/mutex.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace tgcalls_ios {
@@ -15,9 +17,14 @@ namespace tgcalls_ios {
 // active ones. Recording goes to every registered transport, active or not, as it always has.
 class SharedAudioDeviceMixer {
 public:
-    // Takes `previous` out of the list and puts `current` in, with its activity. Either may be null.
-    void updateTransport(webrtc::AudioTransport *previous, webrtc::AudioTransport *current, bool isActive);
+    // Takes `previous` out of the list and puts `current` in, with its activity. Either may be null. `isMuted` is the
+    // call's microphone mute, which the call changes on its own (null: never muted).
+    void updateTransport(webrtc::AudioTransport *previous, webrtc::AudioTransport *current, bool isActive, std::shared_ptr<std::atomic<bool>> isMuted = nullptr);
     void setTransportActive(webrtc::AudioTransport *transport, bool isActive);
+
+    // Whether the one microphone they share may be muted in the system: only when every registered call is muted. A
+    // conference that joins muted next to a 1:1 call that is still talking must not silence it. False without calls.
+    bool isMicrophoneMuted();
 
     // The device's playout callback (webrtc::AudioTransport::NeedMorePlayData's contract: `nBytesPerSample` is the
     // size of one frame, `nSamples` the frames per channel).
@@ -45,6 +52,7 @@ private:
     struct Entry {
         webrtc::AudioTransport *transport = nullptr;
         bool isActive = false;
+        std::shared_ptr<std::atomic<bool>> isMuted;
     };
 
     webrtc::Mutex _mutex;

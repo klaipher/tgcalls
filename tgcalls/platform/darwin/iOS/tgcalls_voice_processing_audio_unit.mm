@@ -241,13 +241,7 @@ bool VoiceProcessingAudioUnit::Init() {
       }
   }
     
-    if (enableSystemMute_) {
-        UInt32 muteUplinkOutput = isMicrophoneMuted_ ? 1 : 0;
-        OSStatus result = AudioUnitSetProperty(vpio_unit_, kAUVoiceIOProperty_MuteOutput, kAudioUnitScope_Global, kInputBus, &muteUplinkOutput, sizeof(muteUplinkOutput));
-        if (result != noErr) {
-            RTCLogError(@"Failed to set kAUVoiceIOProperty_MuteOutput. Error=%ld", (long)result);
-        }
-    }
+    ApplySystemMute();
 
   state_ = kUninitialized;
   return true;
@@ -451,6 +445,8 @@ OSStatus VoiceProcessingAudioUnit::Start() {
   RTC_DCHECK_GE(state_, kUninitialized);
   RTCLog(@"Starting audio unit.");
 
+  ApplySystemMute();
+
   OSStatus result = AudioOutputUnitStart(vpio_unit_);
   if (result != noErr) {
     RTCLogError(@"Failed to start audio unit. Error=%ld", (long)result);
@@ -496,14 +492,21 @@ bool VoiceProcessingAudioUnit::Uninitialize() {
 
 void VoiceProcessingAudioUnit::setIsMicrophoneMuted(bool isMuted) {
     isMicrophoneMuted_ = isMuted;
-    if (enableSystemMute_) {
-        if (vpio_unit_ && state_ == kStarted) {
-            UInt32 muteUplinkOutput = isMuted ? 1 : 0;
-            OSStatus result = AudioUnitSetProperty(vpio_unit_, kAUVoiceIOProperty_MuteOutput, kAudioUnitScope_Global, kInputBus, &muteUplinkOutput, sizeof(muteUplinkOutput));
-            if (result != noErr) {
-                RTCLogError(@"Failed to set kAUVoiceIOProperty_MuteOutput. Error=%ld", (long)result);
-            }
-        }
+    ApplySystemMute();
+}
+
+// The property outlives a stop and an uninitialize, so a change that comes while the unit is not running (an
+// interruption, a route change) must be written too: skipped, an unmute would leave the unit silent after its restart.
+void VoiceProcessingAudioUnit::ApplySystemMute() {
+    if (!enableSystemMute_ || disable_recording_ || !vpio_unit_) {
+        return;
+    }
+    UInt32 muteUplinkOutput = isMicrophoneMuted_ ? 1 : 0;
+    OSStatus result = AudioUnitSetProperty(vpio_unit_, kAUVoiceIOProperty_MuteOutput, kAudioUnitScope_Global, kInputBus, &muteUplinkOutput, sizeof(muteUplinkOutput));
+    if (result != noErr) {
+        RTCLogError(@"Failed to set kAUVoiceIOProperty_MuteOutput to %u. Error=%ld", (unsigned int)muteUplinkOutput, (long)result);
+    } else {
+        RTCLog(@"System microphone mute: %u", (unsigned int)muteUplinkOutput);
     }
 }
 

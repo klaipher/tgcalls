@@ -109,6 +109,7 @@ AudioDeviceModuleIOS::AudioDeviceModuleIOS(bool bypass_voice_processing, bool di
     if (lastTone_) {
       audio_device_->setTone(lastTone_);
     }
+    audio_device_->SetMicrophoneMute(lastMicrophoneMute_);
     return 0;
   }
 
@@ -257,6 +258,7 @@ AudioDeviceModuleIOS::AudioDeviceModuleIOS(bool bypass_voice_processing, bool di
 
   int32_t AudioDeviceModuleIOS::SetMicrophoneMute(bool enable) {
     RTC_DLOG(LS_INFO) << __FUNCTION__ << "(" << enable << ")";
+    lastMicrophoneMute_ = enable;
     CHECKinitialized_();
     return (audio_device_->SetMicrophoneMute(enable));
   }

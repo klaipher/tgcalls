@@ -304,9 +304,49 @@ void TestOneChildsBroadcastOverwritesOnlyThatChild() {
     CHECK_TRUE(allEqual(pull(mixer, 2).samples, 10000));
 }
 
+void TestTheMicrophoneIsMutedOnlyWhenEveryCallIs() {
+    tgcalls_ios::SharedAudioDeviceMixer mixer;
+    CHECK_TRUE(!mixer.isMicrophoneMuted());
+
+    ConstantTransport call(1000, 1);
+    ConstantTransport conference(2000, 2);
+    auto callMuted = std::make_shared<std::atomic<bool>>(false);
+    auto conferenceMuted = std::make_shared<std::atomic<bool>>(true);
+    mixer.updateTransport(nullptr, &call, true, callMuted);
+    CHECK_TRUE(!mixer.isMicrophoneMuted());
+    // A conference that joins muted does not silence the call that is still talking.
+    mixer.updateTransport(nullptr, &conference, true, conferenceMuted);
+    CHECK_TRUE(!mixer.isMicrophoneMuted());
+    callMuted->store(true);
+    CHECK_TRUE(mixer.isMicrophoneMuted());
+    conferenceMuted->store(false);
+    CHECK_TRUE(!mixer.isMicrophoneMuted());
+    // The call ends: the conference alone decides.
+    callMuted->store(false);
+    conferenceMuted->store(true);
+    mixer.updateTransport(&call, nullptr, false);
+    CHECK_TRUE(mixer.isMicrophoneMuted());
+    mixer.updateTransport(&conference, nullptr, false);
+    CHECK_TRUE(!mixer.isMicrophoneMuted());
+}
+
+void TestACallWithoutAMuteFlagKeepsTheMicrophoneOn() {
+    tgcalls_ios::SharedAudioDeviceMixer mixer;
+    ConstantTransport withoutFlag(1000, 1);
+    ConstantTransport muted(2000, 2);
+    mixer.updateTransport(nullptr, &withoutFlag, true);
+    mixer.updateTransport(nullptr, &muted, true, std::make_shared<std::atomic<bool>>(true));
+    CHECK_TRUE(!mixer.isMicrophoneMuted());
+    // Registering the same transport again takes its new flag.
+    mixer.updateTransport(nullptr, &withoutFlag, true, std::make_shared<std::atomic<bool>>(true));
+    CHECK_TRUE(mixer.isMicrophoneMuted());
+}
+
 } // namespace
 
 int main() {
+    TestTheMicrophoneIsMutedOnlyWhenEveryCallIs();
+    TestACallWithoutAMuteFlagKeepsTheMicrophoneOn();
     TestTwoStereoTransportsMixOverTheWholeBuffer();
     TestASingleInactiveTransportIsSilent();
     TestATransportRegisteredInactiveJoinsWhenActivated();
