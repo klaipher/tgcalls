@@ -23,6 +23,7 @@
 #include "pc/video_track_source_proxy.h"
 
 #include "DarwinVideoSource.h"
+#import "TGRTCScreenVideoRange.h"
 
 static const int64_t kNanosecondsPerSecond = 1000000000;
 
@@ -51,7 +52,36 @@ static tgcalls::DarwinVideoTrackSource *getObjCVideoSource(const webrtc::scoped_
 - (void)dealloc {
 }
 
-+ (void)passPixelBuffer:(CVPixelBufferRef)pixelBuffer sampleBufferReference:(CMSampleBufferRef)sampleBufferReference rotation:(RTCVideoRotation)rotation toSource:(webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface>)source croppingBuffer:(std::vector<uint8_t> &)croppingBuffer {
++ (void)passPixelBuffer:(CVPixelBufferRef)pixelBuffer sampleBufferReference:(CMSampleBufferRef)sampleBufferReference rotation:(RTCVideoRotation)rotation toSource:(webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface>)source croppingBuffer:(std::vector<uint8_t> &)croppingBuffer directFrames:(tgcalls::DirectScreenFrames &)directFrames {
+    CVPixelBufferRef directPicture = directFrames.take(pixelBuffer);
+    if (directPicture) {
+        // The captured picture goes on as it is, no I420 copy. A width or height that is not a multiple of four is
+        // rounded down as below, by scaling: recorded on the buffer, so whoever consumes it does it once.
+        const int bufferWidth = (int)CVPixelBufferGetWidth(directPicture);
+        const int bufferHeight = (int)CVPixelBufferGetHeight(directPicture);
+        // The encoder takes the matrix from the picture. One without a tag gets the one the copy path writes.
+        CFStringRef matrix = TGRTCCopyFrameYCbCrMatrix(directPicture);
+        if (matrix) {
+            CFRelease(matrix);
+        } else {
+            TGRTCTagLimitedRangeBT601(directPicture);
+        }
+        TGRTCCVPixelBuffer *directBuffer = [[TGRTCCVPixelBuffer alloc] initWithPixelBuffer:directPicture
+                                                                              adaptedWidth:bufferWidth - bufferWidth % 4
+                                                                             adaptedHeight:bufferHeight - bufferHeight % 4
+                                                                                 cropWidth:bufferWidth
+                                                                                cropHeight:bufferHeight
+                                                                                     cropX:0
+                                                                                     cropY:0];
+        CVPixelBufferRelease(directPicture);
+        directBuffer.deviceRelativeVideoRotation = -1;
+        directBuffer.isDirectScreenFrame = true;
+        const int64_t directTimeStampNs = CACurrentMediaTime() * kNanosecondsPerSecond;
+        RTCVideoFrame *directFrame = [[RTCVideoFrame alloc] initWithBuffer:directBuffer rotation:rotation timeStampNs:directTimeStampNs];
+        getObjCVideoSource(source)->OnCapturedFrame(directFrame);
+        return;
+    }
+
     TGRTCCVPixelBuffer *rtcPixelBuffer = [[TGRTCCVPixelBuffer alloc] initWithPixelBuffer:pixelBuffer];
     if (sampleBufferReference) {
         [rtcPixelBuffer storeSampleBufferReference:sampleBufferReference];

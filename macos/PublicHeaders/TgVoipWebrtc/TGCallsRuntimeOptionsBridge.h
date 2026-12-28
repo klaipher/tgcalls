@@ -14,6 +14,11 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)setHardwareCropEnabled:(BOOL)enabled;
 + (void)setNativeDecodeFormatEnabled:(BOOL)enabled;
 + (void)setScreencastHardwareEncoderEnabled:(BOOL)enabled;
+// Call Traffic Priority: the call's sockets ask for the interactive video class. Read when each socket is made, so it
+// applies from the next call.
++ (void)setNetworkPriorityEnabled:(BOOL)enabled;
+// Spatial Voices: how far off centre voices go, 0 to 40 degrees. Applies at once to calls made with it on.
++ (void)setSpatialVoicesDegrees:(NSInteger)degrees;
 // Group calls: 0 = both suppressors (default), 1 = WebRTC suppressor only, 2 = RNNoise only. Applies to the next call.
 + (void)setGroupNoiseMode:(NSInteger)mode;
 // The thermal video ladder switch. Applies live: the current level is applied again to every camera.

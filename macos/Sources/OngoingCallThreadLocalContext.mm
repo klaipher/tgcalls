@@ -146,6 +146,7 @@ private:
 #import "group/GroupInstanceImpl.h"
 #import "group/GroupInstanceCustomImpl.h"
 #import "group/GroupInstanceReferenceImpl.h"
+#include "group/GroupSpatialAudio.h"
 
 #import "VideoCaptureInterfaceImpl.h"
 
@@ -1506,7 +1507,35 @@ private:
 
 }
 
+@interface GroupCallSpatialLayout () {
+@public
+    std::map<uint32_t, float> _tileCentres;
+    std::set<uint32_t> _centeredSsrcs;
+}
+
+@end
+
+@implementation GroupCallSpatialLayout
+
+- (instancetype _Nonnull)initWithTileCentres:(NSDictionary<NSNumber *, NSNumber *> * _Nonnull)tileCentres
+    centeredSsrcs:(NSArray<NSNumber *> * _Nonnull)centeredSsrcs {
+    self = [super init];
+    if (self != nil) {
+        for (NSNumber *ssrc in tileCentres) {
+            _tileCentres[ssrc.unsignedIntValue] = tileCentres[ssrc].floatValue;
+        }
+        for (NSNumber *ssrc in centeredSsrcs) {
+            _centeredSsrcs.insert(ssrc.unsignedIntValue);
+        }
+    }
+    return self;
+}
+
+@end
+
 @interface GroupCallThreadLocalContext () {
+    // Spatial Voices; null while off. Set in init only.
+    std::shared_ptr<tgcalls::SpatialAudioControl> _spatialAudio;
     BroadcastAudioCoreRef _broadcastAudioCore;
     std::shared_ptr<tgcalls_macos::CallAudioTapSlot> _incomingAudioSlot;
     OngoingCallIncomingAudioPump *_incomingAudioPump;
@@ -1590,6 +1619,33 @@ isConference:(bool)isConference
 isActiveByDefault:(bool)isActiveByDefault
 encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt
 useReferenceImpl:(bool)useReferenceImpl {
+    return [self initWithQueue:queue networkStateUpdated:networkStateUpdated audioLevelsUpdated:audioLevelsUpdated activityUpdated:activityUpdated inputDeviceId:inputDeviceId outputDeviceId:outputDeviceId videoCapturer:videoCapturer requestMediaChannelDescriptions:requestMediaChannelDescriptions outgoingAudioBitrateKbit:outgoingAudioBitrateKbit dredFixedPacketLossPercent:dredFixedPacketLossPercent dredReceiveEnabled:dredReceiveEnabled opusDnnWeights:opusDnnWeights videoContentType:videoContentType enableNoiseSuppression:enableNoiseSuppression disableAudioInput:disableAudioInput prioritizeVP8:prioritizeVP8 logPath:logPath statsLogPath:statsLogPath audioDevice:audioDevice isConference:isConference isActiveByDefault:isActiveByDefault encryptDecrypt:encryptDecrypt useReferenceImpl:useReferenceImpl spatialLayout:nil];
+}
+
+- (instancetype _Nonnull)initWithQueue:(id<OngoingCallThreadLocalContextQueueWebrtc> _Nonnull)queue
+    networkStateUpdated:(void (^ _Nonnull)(GroupCallNetworkState))networkStateUpdated
+    audioLevelsUpdated:(void (^ _Nonnull)(NSArray<NSNumber *> * _Nonnull))audioLevelsUpdated
+    activityUpdated:(void (^ _Nonnull)(NSArray<NSNumber *> * _Nonnull))activityUpdated
+    inputDeviceId:(NSString * _Nonnull)inputDeviceId
+    outputDeviceId:(NSString * _Nonnull)outputDeviceId
+    videoCapturer:(OngoingCallThreadLocalContextVideoCapturer * _Nullable)videoCapturer
+    requestMediaChannelDescriptions:(id<OngoingGroupCallMediaChannelDescriptionTask> _Nonnull (^ _Nonnull)(NSArray<NSNumber *> * _Nonnull, void (^ _Nonnull)(NSArray<OngoingGroupCallMediaChannelDescription *> * _Nonnull)))requestMediaChannelDescriptions
+    outgoingAudioBitrateKbit:(int32_t)outgoingAudioBitrateKbit
+    dredFixedPacketLossPercent:(int32_t)dredFixedPacketLossPercent
+    dredReceiveEnabled:(bool)dredReceiveEnabled
+    opusDnnWeights:(NSData * _Nullable)opusDnnWeights
+    videoContentType:(OngoingGroupCallVideoContentType)videoContentType
+    enableNoiseSuppression:(bool)enableNoiseSuppression
+    disableAudioInput:(bool)disableAudioInput
+    prioritizeVP8:(bool)prioritizeVP8
+    logPath:(NSString * _Nonnull)logPath
+statsLogPath:(NSString * _Nonnull)statsLogPath
+audioDevice:(SharedCallAudioDevice * _Nullable)audioDevice
+isConference:(bool)isConference
+isActiveByDefault:(bool)isActiveByDefault
+encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt
+useReferenceImpl:(bool)useReferenceImpl
+spatialLayout:(GroupCallSpatialLayout * _Nullable)spatialLayout {
     self = [super init];
     if (self != nil) {
         _queue = queue;
@@ -1600,6 +1656,11 @@ useReferenceImpl:(bool)useReferenceImpl {
         
         _networkStateUpdated = [networkStateUpdated copy];
         _videoCapturer = videoCapturer;
+        
+if (spatialLayout != nil) {
+            _spatialAudio = std::make_shared<tgcalls::SpatialAudioControl>();
+            _spatialAudio->setLayout(spatialLayout->_tileCentres, spatialLayout->_centeredSsrcs);
+        }
         
 //        _onMutedSpeechActivityDetected = [onMutedSpeechActivityDetected copy];
 //        
@@ -1829,7 +1890,8 @@ useReferenceImpl:(bool)useReferenceImpl {
                 if (!disableAudioInput) {
                     tap->emit(0, samples, count, channels, rate);
                 }
-            }
+            },
+            .spatialAudio = _spatialAudio
         };
         if (useReferenceImpl) {
             _instance.reset(new tgcalls::GroupInstanceReferenceImpl(std::move(descriptor)));
@@ -1952,6 +2014,12 @@ useReferenceImpl:(bool)useReferenceImpl {
 - (void)setVolumeForSsrc:(uint32_t)ssrc volume:(double)volume {
     if (_instance) {
         _instance->setVolume(ssrc, volume);
+    }
+}
+
+- (void)setSpatialLayout:(GroupCallSpatialLayout * _Nonnull)spatialLayout {
+    if (_spatialAudio) {
+        _spatialAudio->setLayout(spatialLayout->_tileCentres, spatialLayout->_centeredSsrcs);
     }
 }
 

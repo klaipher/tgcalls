@@ -2,6 +2,7 @@
 
 #include "CallsRuntimeSwitches.h"
 #include "VideoCaptureInterfaceImpl.h"
+#include "rtc_base/socket_net_service_type.h"
 
 @implementation TGCallsRuntimeOptionsBridge
 
@@ -15,6 +16,14 @@
 
 + (void)setScreencastHardwareEncoderEnabled:(BOOL)enabled {
     tgcalls::CallsRuntimeSwitches::setScreencastHardwareEncoder(enabled);
+}
+
++ (void)setNetworkPriorityEnabled:(BOOL)enabled {
+    tgcalls::CallsRuntimeSwitches::setNetworkPriority(enabled);
+}
+
++ (void)setSpatialVoicesDegrees:(NSInteger)degrees {
+    tgcalls::CallsRuntimeSwitches::setSpatialVoicesDegrees((int)degrees);
 }
 
 + (void)setGroupNoiseMode:(NSInteger)mode {

@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "CallSystemPolicy.h"
+
 namespace tgcalls {
 namespace cameraformat {
 
@@ -20,9 +22,9 @@ struct Candidate {
 
 constexpr double kTargetFps = 30.0;
 
-// The engine sends camera video at 25 fps at most (VideoCaptureInterfaceImpl::adaptToOutgoingLimit),
-// so capturing faster only produces frames that are dropped before encoding.
-constexpr double kCaptureFps = 25.0;
+// The rate the engine sends camera video at (VideoCaptureInterfaceImpl::adaptToOutgoingLimit): capturing faster only
+// produces frames that are dropped before encoding, capturing slower sends fewer frames than the engine asks for.
+constexpr double kCaptureFps = (double)systempolicy::kOutgoingCameraFps;
 
 inline bool supportsFps(Candidate const &candidate, double fps) {
     return candidate.minFps <= fps + 0.01 && candidate.maxFps >= fps - 0.01;

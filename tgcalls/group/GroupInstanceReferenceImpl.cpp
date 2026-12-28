@@ -63,6 +63,7 @@
 #include "group/GroupOpusDred.h"
 #include "group/GroupAudioCapturePostProcessor.h"
 #include "group/GroupExternalAudio.h"
+#include "group/GroupSpatialAudio.h"
 #include "group/GroupAudioFrameObserver.h"
 #include "group/GroupReferenceFieldTrials.h"
 #include "group/ScreencastSendParameters.h"
@@ -596,6 +597,7 @@ public:
         , _onPlayoutFrame(std::move(descriptor.onPlayoutFrame))
         , _onCaptureFrame(std::move(descriptor.onCaptureFrame))
         , _isConference(descriptor.isConference)
+        , _spatialAudio(descriptor.videoContentType == VideoContentType::Screencast ? nullptr : descriptor.spatialAudio)
     {
         if (_e2eEncryptDecrypt) {
             _myAudioLevelAndSpeech = std::make_shared<AudioLevelAndSpeechHolder>();
@@ -777,6 +779,9 @@ public:
                 RTC_LOG(LS_INFO) << "Group call audio processing policy: digital AGC2";
             }
         }
+        if (_spatialAudio) {
+            keepEchoCancellerMultichannel(builder);
+        }
         _audioProcessing = builder.Build(*deps.env);
         deps.audio_processing_builder = webrtc::CustomAudioProcessing(_audioProcessing);
 
@@ -788,6 +793,10 @@ public:
         deps.audio_decoder_factory = calls::audio::wrapFactory(deps.audio_decoder_factory, sandboxAudio, _opusDnnWeights);
         if (sandboxAudio) deps.audio_mixer = calls::audio::makeMixer();
 #endif
+        // NANOGRAM: Spatial Voices wraps whichever mixer the engine would have used.
+        if (_spatialAudio) {
+            deps.audio_mixer = makeSpatialMixer(deps.audio_mixer, _spatialAudio);
+        }
 
         // As CustomImpl: preferHardwareEncoding selects the in-app screen capture's encoder
         // (DarwinInterface: VideoToolbox H264 at level 5.2, screen-content rate control), also
@@ -955,8 +964,8 @@ public:
         // starts playout only with a receive stream. Not before the PeerConnection: creating it initializes the voice
         // engine, which registers its audio transport on the ADM, and the ADM refuses that while playing.
         if (_audioDeviceModule && _videoContentType != VideoContentType::Screencast) {
-            _threads->getWorkerThread()->BlockingCall([adm = _audioDeviceModule]() {
-                SetAudioOutputDeviceById(adm.get(), "default");
+            _threads->getWorkerThread()->BlockingCall([adm = _audioDeviceModule, restoreStereo = _spatialAudio != nullptr]() {
+                SetAudioOutputDeviceById(adm.get(), "default", restoreStereo);
             });
         }
 #endif
@@ -964,11 +973,11 @@ public:
         // macOS renders the group broadcast over the call's playout too (the bridge's data observer), and CustomImpl
         // applies the initial devices at start: do both here.
         if (_audioDeviceModule && _videoContentType != VideoContentType::Screencast) {
-            _threads->getWorkerThread()->BlockingCall([adm = _audioDeviceModule, input = _initialInputDeviceId, output = _currentOutputDeviceId]() {
+            _threads->getWorkerThread()->BlockingCall([adm = _audioDeviceModule, input = _initialInputDeviceId, output = _currentOutputDeviceId, restoreStereo = _spatialAudio != nullptr]() {
                 if (!input.empty()) {
                     SetAudioInputDeviceById(adm.get(), input);
                 }
-                SetAudioOutputDeviceById(adm.get(), output);
+                SetAudioOutputDeviceById(adm.get(), output, restoreStereo);
                 RTC_LOG(LS_INFO) << "GroupRef: audio devices at start: input '" << input << "', output '" << output << "', playout " << (adm->Playing() ? "started" : "not started");
             });
         }
@@ -2190,7 +2199,7 @@ public:
 #ifndef WEBRTC_IOS
         _threads->getWorkerThread()->BlockingCall([&] {
             if (_audioDeviceModule) {
-                SetAudioOutputDeviceById(_audioDeviceModule.get(), id);
+                SetAudioOutputDeviceById(_audioDeviceModule.get(), id, _spatialAudio != nullptr);
             }
         });
 #endif // WEBRTC_IOS
@@ -3330,6 +3339,7 @@ private:
     std::function<void(const int16_t *, size_t, size_t, uint32_t)> _onCaptureFrame;
     // A conference sends its camera as one layer, as CustomImpl does.
     bool _isConference = false;
+    std::shared_ptr<SpatialAudioControl> _spatialAudio; // null: Spatial Voices off
     std::map<int32_t, FrameTransformerPayloadType> _payloadTypeMapping;
     std::shared_ptr<AudioLevelAndSpeechHolder> _myAudioLevelAndSpeech;
     int _nextMid = 10; // Start after reserved mids (0=audio, 1-9=reserved).

@@ -5,6 +5,7 @@
 
 #import "Instance.h"
 #import "CallsRuntimeSwitches.h"
+#include "rtc_base/socket_net_service_type.h"
 #import "VideoPlaneLayout.h"
 #import "v2/InstanceV2Impl.h"
 #import "v2/InstanceV2ReferenceImpl.h"
@@ -1465,6 +1466,8 @@ private:
 @interface OngoingCallThreadLocalContextVideoCapturer () {
     bool _keepLandscape;
     std::shared_ptr<std::vector<uint8_t>> _croppingBuffer;
+    // The external (screen) capturer's direct path; off unless the switch was on when this capturer was made.
+    std::shared_ptr<tgcalls::DirectScreenFrames> _directScreenFrames;
 
     int _nextSinkId;
     NSMutableDictionary<NSNumber *, GroupCallVideoSink *> *_sinks;
@@ -1479,6 +1482,7 @@ private:
     if (self != nil) {
         _interface = interface;
         _croppingBuffer = std::make_shared<std::vector<uint8_t>>();
+        _directScreenFrames = std::make_shared<tgcalls::DirectScreenFrames>(tgcalls::CallsRuntimeSwitches::directScreenShare());
         _sinks = [[NSMutableDictionary alloc] init];
     }
     return self;
@@ -1494,6 +1498,7 @@ private:
             resolvedId += std::string(":landscape");
         }
         _interface = tgcalls::VideoCaptureInterface::Create(tgcalls::StaticThreads::getThreads(), resolvedId);
+        _directScreenFrames = std::make_shared<tgcalls::DirectScreenFrames>(false);
         _sinks = [[NSMutableDictionary alloc] init];
     }
     return self;
@@ -1545,13 +1550,13 @@ tgcalls::VideoCaptureInterfaceObject *GetVideoCaptureAssumingSameThread(tgcalls:
     // caller's choice (the in-app screen capture does).
     void (^capturedCompletion)() = [completion copy];
 
-    tgcalls::StaticThreads::getThreads()->getMediaThread()->PostTask([interface = _interface, sampleBuffer = CFRetain(sampleBuffer), croppingBuffer = _croppingBuffer, videoRotation = videoRotation, capturedCompletion]() {
+    tgcalls::StaticThreads::getThreads()->getMediaThread()->PostTask([interface = _interface, sampleBuffer = CFRetain(sampleBuffer), croppingBuffer = _croppingBuffer, directScreenFrames = _directScreenFrames, videoRotation = videoRotation, capturedCompletion]() {
         auto capture = GetVideoCaptureAssumingSameThread(interface.get());
         auto source = capture->source();
         if (source) {
             CVImageBufferRef pixelBuffer = CMSampleBufferGetImageBuffer((CMSampleBufferRef)sampleBuffer);
             
-            [CustomExternalCapturer passPixelBuffer:pixelBuffer sampleBufferReference:(CMSampleBufferRef)sampleBuffer rotation:videoRotation toSource:source croppingBuffer:*croppingBuffer];
+            [CustomExternalCapturer passPixelBuffer:pixelBuffer sampleBufferReference:(CMSampleBufferRef)sampleBuffer rotation:videoRotation toSource:source croppingBuffer:*croppingBuffer directFrames:*directScreenFrames];
         }
         CFRelease(sampleBuffer);
 
@@ -1844,6 +1849,18 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
 
 + (void)setAdvancedDucking:(bool)enabled {
     tgcalls::CallsRuntimeSwitches::setAdvancedDucking(enabled);
+}
+
++ (void)setRedundancyOnDemand:(bool)enabled {
+    tgcalls::CallsRuntimeSwitches::setRedundancyOnDemand(enabled);
+}
+
++ (void)setDirectScreenShare:(bool)enabled {
+    tgcalls::CallsRuntimeSwitches::setDirectScreenShare(enabled);
+}
+
++ (void)setNetworkPriority:(bool)enabled {
+    tgcalls::CallsRuntimeSwitches::setNetworkPriority(enabled);
 }
 
 + (void)setGroupNoiseMode:(int32_t)mode {

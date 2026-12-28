@@ -27,6 +27,7 @@ namespace tgcalls {
 class LogSinkImpl;
 class GroupInstanceManager;
 class WrappedAudioDeviceModule;
+class SpatialAudioControl;
 struct AudioFrame;
 
 struct GroupConfig {
@@ -190,6 +191,9 @@ struct GroupInstanceDescriptor {
     // engine's PeerConnection counted only in rtc (entering rtc on a ready one reports true at once, leaving rtc
     // reports false). A broadcast player hands over to RTC at it; networkStateUpdated hides CustomImpl's changes in none.
     std::function<void(bool)> rtcConnectivityUpdated;
+    // NANOGRAM: Spatial Voices (GroupSpatialAudio.h). Null, the default, is off: the engine's mixer, echo canceller and
+    // audio devices are set up exactly as without it. Ignored by a screencast.
+    std::shared_ptr<SpatialAudioControl> spatialAudio;
 };
 
 template <typename T>

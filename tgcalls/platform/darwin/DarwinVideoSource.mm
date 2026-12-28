@@ -14,6 +14,8 @@
 #import "base/RTCVideoFrameBuffer.h"
 #import "components/video_frame_buffer/RTCCVPixelBuffer.h"
 
+#import "TGRTCCVPixelBuffer.h"
+
 #include "api/video/i420_buffer.h"
 #include "sdk/objc/native/src/objc_frame_buffer.h"
 
@@ -77,6 +79,21 @@ void DarwinVideoTrackSource::OnCapturedFrame(RTC_OBJC_TYPE(RTCVideoFrame) * fram
     @autoreleasepool {
     RTC_OBJC_TYPE(RTCCVPixelBuffer) *rtcPixelBuffer =
         (RTC_OBJC_TYPE(RTCCVPixelBuffer) *)frame.buffer;
+    if ([rtcPixelBuffer isKindOfClass:[TGRTCCVPixelBuffer class]] && ((TGRTCCVPixelBuffer *)rtcPixelBuffer).isDirectScreenFrame) {
+      // Direct screen share: the frame may be the buffer scaled by a few pixels (width and height to a multiple of
+      // four), so the adapter's crop is taken back to buffer pixels.
+      TGRTCCVPixelBuffer *adapted = [[TGRTCCVPixelBuffer alloc]
+          initWithPixelBuffer:rtcPixelBuffer.pixelBuffer
+                 adaptedWidth:adapted_width
+                adaptedHeight:adapted_height
+                    cropWidth:crop_width * rtcPixelBuffer.cropWidth / frame.width
+                   cropHeight:crop_height * rtcPixelBuffer.cropHeight / frame.height
+                        cropX:rtcPixelBuffer.cropX + crop_x * rtcPixelBuffer.cropWidth / frame.width
+                        cropY:rtcPixelBuffer.cropY + crop_y * rtcPixelBuffer.cropHeight / frame.height];
+      adapted.deviceRelativeVideoRotation = -1;
+      adapted.isDirectScreenFrame = true;
+      buffer = new webrtc::RefCountedObject<webrtc::ObjCFrameBuffer>(adapted);
+    } else {
     buffer = new webrtc::RefCountedObject<webrtc::ObjCFrameBuffer>([[RTC_OBJC_TYPE(RTCCVPixelBuffer) alloc]
         initWithPixelBuffer:rtcPixelBuffer.pixelBuffer
                adaptedWidth:adapted_width
@@ -85,6 +102,7 @@ void DarwinVideoTrackSource::OnCapturedFrame(RTC_OBJC_TYPE(RTCVideoFrame) * fram
                  cropHeight:crop_height
                       cropX:crop_x + rtcPixelBuffer.cropX
                       cropY:crop_y + rtcPixelBuffer.cropY]);
+    }
     }
   } else {
     @autoreleasepool {

@@ -3,12 +3,21 @@
 
 #include <atomic>
 
+// The WebRTC fork's process-wide setter for Call Traffic Priority. The host policy tests include this header without
+// WebRTC on their include path: there the switch is only stored. The two app bridges include the WebRTC header
+// themselves, so an app build that cannot see it fails there instead of silently doing nothing.
+#if __has_include("rtc_base/socket_net_service_type.h")
+#include "rtc_base/socket_net_service_type.h"
+#define TGCALLS_HAS_SOCKET_NET_SERVICE_TYPE 1
+#endif
+
 namespace tgcalls {
 
 // Process-wide, local-only switches for behaviour changes that still need a measurement on a device.
 // They never reach the wire: nothing here may change negotiation, signalling or the codec lists
 // offered to a peer. Both apps (iOS and macOS) set the same switches from their Debug Settings
-// section "Streams & Calls" before a call starts (and again when a setting changes).
+// section "Streams & Calls" before a call starts (and again when a setting changes); redundancyOnDemand and
+// directScreenShare come from iOS's Settings > Nanogram and are set when a call starts.
 //
 // Switch policy: a change that is a bug fix or a low-risk win has NO switch here (it is always on and
 // guards itself with an internal latch or fallback). What remains is either risky or needs an energy /
@@ -88,6 +97,55 @@ public:
         intValue(GroupNoiseMode).store(value, std::memory_order_relaxed);
     }
 
+    // Spatial Voices in group calls: how far off centre a voice at the edge of the video area is heard, 0 to 40
+    // degrees (group/GroupSpatialAudio.h). Read for every 10 ms frame, so a change is heard at once. A setting of the
+    // Mac app, not an experiment to remove. It has an effect only in calls made with Spatial Voices on.
+    static int spatialVoicesDegrees() {
+        return intValue(SpatialVoicesDegrees).load(std::memory_order_relaxed);
+    }
+    static void setSpatialVoicesDegrees(int value) {
+        intValue(SpatialVoicesDegrees).store(value < 0 ? 0 : (value > 40 ? 40 : value), std::memory_order_relaxed);
+    }
+
+    // 1:1 calls with Opus DRED: libopus computes its redundancy data only while the packets carry it (measured
+    // loss), and makes it from the kept input when loss appears (OPUS_SET_DRED_ON_DEMAND, the opus fork). Read when
+    // the call's engine is made. Nanogram Features "callsRedundancyOnDemand" (iOS).
+    // Remove after measuring: a lossy 1:1 call on a phone, and its energy at no loss.
+    static bool redundancyOnDemand() {
+        return flag(RedundancyOnDemand).load(std::memory_order_relaxed);
+    }
+    static void setRedundancyOnDemand(bool value) {
+        flag(RedundancyOnDemand).store(value, std::memory_order_relaxed);
+    }
+
+    // iOS screen sharing: the captured picture goes to the encoder without the copy to I420 and back
+    // (CustomExternalCapturer, ScreenFrameBuffers.h). Read when the screen capturer is made.
+    // Nanogram Features "callsDirectScreenShare".
+    // Remove after measuring: colours of a shared screen against the copy path, and CPU while sharing.
+    static bool directScreenShare() {
+        return flag(DirectScreenShare).load(std::memory_order_relaxed);
+    }
+    static void setDirectScreenShare(bool value) {
+        flag(DirectScreenShare).store(value, std::memory_order_relaxed);
+    }
+
+    // Call Traffic Priority: every socket a call makes asks for the interactive video class (NET_SERVICE_TYPE_VI),
+    // which Wi-Fi sends ahead of ordinary traffic. Apple only; only what this device sends is affected, nothing sent or
+    // negotiated changes. Read when a socket is made, so set it before the call starts. iOS Nanogram Features
+    // "callsNetworkPriority", macOS "calls.networkPriority".
+    // Remove after measuring: two or three call pairs on busy Wi-Fi; without lower loss or jitter at the other end,
+    // remove the switch and the hook.
+    static bool networkPriority() {
+        return flag(NetworkPriority).load(std::memory_order_relaxed);
+    }
+    static void setNetworkPriority(bool value) {
+        flag(NetworkPriority).store(value, std::memory_order_relaxed);
+#if defined(TGCALLS_HAS_SOCKET_NET_SERVICE_TYPE)
+        // NET_SERVICE_TYPE_VI from <sys/socket.h>, written as a number to keep this header free of socket headers.
+        webrtc::SetSocketNetServiceType(value ? 3 : 0);
+#endif
+    }
+
     // --- State reported by the app (not switches) -------------------------------------------------------
 
     // 0 nominal, 1 fair, 2 serious, 3 critical. Only read while thermalVideoLadder() is on.
@@ -125,12 +183,16 @@ private:
         ScreencastHardwareEncoder,
         IncomingVideoDropped,
         LivestreamVideoSuspended,
+        RedundancyOnDemand,
+        DirectScreenShare,
+        NetworkPriority,
         FlagCount
     };
 
     enum IntValue {
         GroupNoiseMode,
         ThermalLevel,
+        SpatialVoicesDegrees,
         IntValueCount
     };
 

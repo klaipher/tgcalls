@@ -184,6 +184,9 @@ void compressionOutputCallback(void* encoder,
   std::unique_ptr<webrtc::BitrateAdjuster> _bitrateAdjuster;
   uint32_t _targetBitrateBps;
   uint32_t _encoderBitrateBps;
+  // The frame rate asked by WebRTC, and the one the session was last given.
+  uint32_t _frameRate;
+  uint32_t _encoderFrameRate;
   // The pool-less session reset below, at most 3 per 10 s.
   TGRTCPixelTransfer *_pixelTransfer;
   BOOL _hardwareCropFailed;
@@ -270,6 +273,8 @@ void compressionOutputCallback(void* encoder,
   // startBitrate is in kbps, like the value setBitrate: receives.
   _targetBitrateBps = tgcalls::videorecovery::bitrateBpsFromKbps(settings.startBitrate);
   _bitrateAdjuster->SetTargetBitrateBps(_targetBitrateBps);
+  // 25 is the default for settings without a rate.
+  _frameRate = tgcalls::videorecovery::expectedFrameRate(settings.maxFramerate, 25);
 
   // TODO(tkchin): Try setting payload size via
   // kVTCompressionPropertyKey_Maxh265SliceBytes.
@@ -430,6 +435,7 @@ void compressionOutputCallback(void* encoder,
 - (int)setBitrate:(uint32_t)bitrateKbit framerate:(uint32_t)framerate {
   _targetBitrateBps = 1000 * bitrateKbit;
   _bitrateAdjuster->SetTargetBitrateBps(_targetBitrateBps);
+  _frameRate = tgcalls::videorecovery::expectedFrameRate(framerate, _frameRate);
   [self setBitrateBps:_bitrateAdjuster->GetAdjustedBitrateBps()];
   return WEBRTC_VIDEO_CODEC_OK;
 }
@@ -542,9 +548,6 @@ void compressionOutputCallback(void* encoder,
   RTC_DCHECK(_compressionSession);
   SetVTSessionProperty(_compressionSession, kVTCompressionPropertyKey_RealTime,
                        _usesRealTimeEncoding);
-  if (_usesRealTimeEncoding) {
-    SetVTSessionProperty(_compressionSession, kVTCompressionPropertyKey_ExpectedFrameRate, 25);
-  }
   // SetVTSessionProperty(_compressionSession,
   // kVTCompressionPropertyKey_ProfileLevel, _profile);
   SetVTSessionProperty(_compressionSession,
@@ -589,7 +592,7 @@ void compressionOutputCallback(void* encoder,
 }
 
 - (void)setBitrateBps:(uint32_t)bitrateBps {
-  if (tgcalls::videorecovery::shouldApplyBitrate(_encoderBitrateBps, bitrateBps)) {
+  if (tgcalls::videorecovery::shouldApplyRate(_encoderBitrateBps, _encoderFrameRate, bitrateBps, _frameRate)) {
     [self setEncoderBitrateBps:bitrateBps];
   }
 }
@@ -598,6 +601,8 @@ void compressionOutputCallback(void* encoder,
   if (_compressionSession) {
     SetVTSessionProperty(_compressionSession,
                          kVTCompressionPropertyKey_AverageBitRate, bitrateBps);
+    SetVTSessionProperty(_compressionSession,
+                         kVTCompressionPropertyKey_ExpectedFrameRate, _frameRate);
 
     // TODO(tkchin): Add a helper method to set array value.
     int64_t dataLimitBytesPerSecondValue =
@@ -628,6 +633,7 @@ void compressionOutputCallback(void* encoder,
     }
 
     _encoderBitrateBps = bitrateBps;
+    _encoderFrameRate = _frameRate;
   }
 }
 

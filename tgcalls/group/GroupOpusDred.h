@@ -114,7 +114,10 @@ bool p2pOpusDredEnabled(bool requested, const GroupOpusDnnWeights &weights);
 // InstanceV2ReferenceImpl's audio encoder factory: Opus, as webrtc::CreateAudioEncoderFactory<AudioEncoderOpus>; with
 // `dred` and usable `weights` every Opus encoder gets 1 s of DRED and the weights. Its decoders:
 // CreateGroupAudioDecoderFactory(weights, false).
-webrtc::scoped_refptr<webrtc::AudioEncoderFactory> CreateP2PAudioEncoderFactory(bool dred, GroupOpusDnnWeights weights);
+// NANOGRAM PATCH: `onDemand` makes libopus compute DRED's data only while it is sent (CallsRuntimeSwitches
+// redundancyOnDemand).
+webrtc::scoped_refptr<webrtc::AudioEncoderFactory> CreateP2PAudioEncoderFactory(bool dred, GroupOpusDnnWeights weights,
+                                                                                bool onDemand = false);
 
 // The 1:1 call's own field trials, for every Environment the engine creates. With `dred` (in this build): the two DRED
 // receive trials, and WebRTC-Audio-Allocation letting the audio float between kP2PDredMinBitrateBps and

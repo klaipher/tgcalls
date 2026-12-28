@@ -66,6 +66,8 @@ GroupOpusDnnWeights WellFormedOrNull(GroupOpusDnnWeights weights) {
 struct DredEncoderMode {
     int fixedPacketLossPercent = 0;
     bool adaptive = false;
+    // NANOGRAM PATCH: see CreateP2PAudioEncoderFactory.
+    bool onDemand = false;
 };
 
 class GroupAudioEncoderFactory : public webrtc::AudioEncoderFactory {
@@ -77,6 +79,7 @@ public:
     _dredFixedPacketLossPercent(mode.adaptive ? 0 : groupDredFixedPacketLossPercent(mode.fixedPacketLossPercent,
                                                                                     _dredUsable)),
     _dredAdaptive(mode.adaptive && groupOpusDredAvailable() && _dredUsable),
+    _dredOnDemand(mode.onDemand),
     _inner(includeL16 ? webrtc::CreateAudioEncoderFactory<webrtc::AudioEncoderOpus, webrtc::AudioEncoderL16>()
                       : webrtc::CreateAudioEncoderFactory<webrtc::AudioEncoderOpus>()) {
     }
@@ -96,6 +99,7 @@ public:
         if ((_dredFixedPacketLossPercent > 0 || _dredAdaptive) && absl::EqualsIgnoreCase(format.name, "opus")) {
             if (std::optional<webrtc::AudioEncoderOpusConfig> config = webrtc::AudioEncoderOpus::SdpToConfig(format)) {
                 config->dred_duration_10ms = kGroupDredDuration10ms;
+                config->dred_on_demand = _dredOnDemand;
                 config->dnn_weights = _weights;
                 if (!_dredAdaptive) {
                     config->fixed_packet_loss_percent = _dredFixedPacketLossPercent;
@@ -114,6 +118,7 @@ private:
     const GroupOpusDnnWeights _weights;
     const int _dredFixedPacketLossPercent;
     const bool _dredAdaptive;
+    const bool _dredOnDemand;
     const webrtc::scoped_refptr<webrtc::AudioEncoderFactory> _inner;
 };
 
@@ -281,9 +286,10 @@ bool p2pOpusDredEnabled(bool requested, const GroupOpusDnnWeights &weights) {
     return requested && groupOpusDnnWeightsUsable(weights);
 }
 
-webrtc::scoped_refptr<webrtc::AudioEncoderFactory> CreateP2PAudioEncoderFactory(bool dred, GroupOpusDnnWeights weights) {
-    return webrtc::make_ref_counted<GroupAudioEncoderFactory>(DredEncoderMode{.adaptive = dred}, std::move(weights),
-                                                              false);
+webrtc::scoped_refptr<webrtc::AudioEncoderFactory> CreateP2PAudioEncoderFactory(bool dred, GroupOpusDnnWeights weights,
+                                                                                bool onDemand) {
+    return webrtc::make_ref_counted<GroupAudioEncoderFactory>(DredEncoderMode{.adaptive = dred, .onDemand = onDemand},
+                                                              std::move(weights), false);
 }
 
 namespace {

@@ -2,6 +2,7 @@
 #include "CallsRemoteAudio.hpp"
 #endif
 #include "BoundedHistory.h"
+#include "CallsRuntimeSwitches.h"
 #include "CallLogRedaction.h"
 #include "v2/InstanceV2ReferenceImpl.h"
 
@@ -613,7 +614,9 @@ public:
         
         // Opus only, as webrtc::CreateAudio{En,De}coderFactory<AudioEncoderOpus/AudioDecoderOpus>; with DRED the
         // encoders get its duration and the weights, the decoders the weights (group/GroupOpusDred.h).
-        peerConnectionFactoryDependencies.audio_encoder_factory = CreateP2PAudioEncoderFactory(_dred, _opusDnnWeights);
+        // NANOGRAM PATCH: redundancyOnDemand is read here, once per call.
+        peerConnectionFactoryDependencies.audio_encoder_factory =
+            CreateP2PAudioEncoderFactory(_dred, _opusDnnWeights, CallsRuntimeSwitches::redundancyOnDemand());
         peerConnectionFactoryDependencies.audio_decoder_factory =
             CreateGroupAudioDecoderFactory(_dred ? _opusDnnWeights : nullptr, false);
 #if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")

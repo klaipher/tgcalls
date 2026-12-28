@@ -7,6 +7,25 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **Mac camera captures at the rate the engine sends** (2026-12-28, r1230).
+  - `TGCameraFormatSelection.h` `kCaptureFps` was still 25 after a7f2632 raised `kOutgoingCameraFps` to 30, so the Mac sent 25. It is now derived from that constant.
+  - Checked: `tests/video_support/run.sh`. No call was made.
+
+- **Group spatial audio: selectable width** (2026-12-28, r1230).
+  - `CallsRuntimeSwitches::spatialVoicesDegrees` (0-40, 0 = off) scales the azimuth of each voice in `GroupSpatialAudio.h` (`chosenWidth`); set from the Mac app with `+setSpatialVoicesDegrees:`.
+  - Checked: `tests/group_spatial`, plain and with ThreadSanitizer.
+
+- **Calls: two sender switches, both off** (2026-12-28, r1230).
+  - `CallsRuntimeSwitches::redundancyOnDemand`: the 1:1 P2P Opus encoder computes DRED only while loss is reported (`dred_on_demand` of the webrtc config, `OPUS_SET_DRED_ON_DEMAND` of the opus fork).
+  - `CallsRuntimeSwitches::directScreenShare`: a 420f screen picture goes to the encoder as captured (`ScreenFrameBuffers.h`), with the colour matrix tagged, instead of NV12 to I420 and back. Each picture travels in a new pixel buffer over the same IOSurface, which holds the captured one until its last owner, VideoToolbox included, lets go. Past 3 held, or without an IOSurface, the picture is copied into an own buffer of the same format. The video capturer reads the switch when it is made.
+  - With the switch on the peer's picture changes contrast: the direct 420f picture is signalled as full range, while the I420 path sends the same values signalled as video range. The H.264 session (video range) is rebuilt once, at the first direct picture.
+  - Set from the app with `+setRedundancyOnDemand:` and `+setDirectScreenShare:`. Pin together with the webrtc and opus forks.
+  - Checked: `tests/capture_frame_policy/run.sh` (three new tests), `tests/screen_frame_buffers/run.sh` (wrapper lifetime and copy against CoreVideo and VideoToolbox on macOS), `clang++ -fsyntax-only` of the changed files against the iOS SDK. The capturer was not run.
+
+- **H.265 call encoder: the expected frame rate follows the call** (2026-12-28, r1230).
+  - `TGRTCVideoEncoderH265` never set `ExpectedFrameRate` on iOS or macOS: its fixed 25 was behind `_usesRealTimeEncoding`, which follows low-latency rate control, and that is always off here. Every session now gets `maxFramerate` from the codec settings and then the frame rate of every `setBitrate:framerate:`, as the H.264 encoder does; 25 is the default for settings without a rate, and a rate of 0 keeps the one in use. A frame rate change is applied even when the bitrate stays inside the dead band, so `AverageBitRate` and `DataRateLimits` are sent again with it (`shouldApplyRate`, `expectedFrameRate` in `TGRTCVideoRecovery.h`).
+  - Checked: `tests/video_recovery_policy/run.sh` (two new tests), `clang++ -fsyntax-only` of both encoders against the iOS SDK. Not run in a call.
+
 - **Group calls run one noise suppressor in both engines** (2026-12-28, r1230).
   - `GroupInstanceReferenceImpl` (the Mac's default) follows `GroupNoiseMode` at start and on every toggle. On macOS it switches WebRTC's suppressor on the processing module, because a PeerConnection cannot change `AudioOptions` on a live source.
   - `GroupInstanceCustomImpl` applies the toggle to a live channel in "RNNoise only" mode with `ApplyGlobalOptions`; a send channel only stores its options.

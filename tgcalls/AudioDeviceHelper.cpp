@@ -81,7 +81,7 @@ void SetAudioInputDeviceById(webrtc::AudioDeviceModule *adm, const std::string &
 #endif // TGCALLS_UWP_DESKTOP
 }
 
-void SetAudioOutputDeviceById(webrtc::AudioDeviceModule *adm, const std::string &id) {
+void SetAudioOutputDeviceById(webrtc::AudioDeviceModule *adm, const std::string &id, bool restoreStereo) {
 	if (adm->Playing()) {
 		adm->StopPlayout();
 	}
@@ -97,6 +97,10 @@ void SetAudioOutputDeviceById(webrtc::AudioDeviceModule *adm, const std::string 
 			} else {
 				RTC_LOG(LS_INFO) << "setAudioOutputDevice(" << id << "): SetPlayoutDevice(kDefaultCommunicationDevice) success.";
 			}
+		}
+		// Refused while playout is initialised (it was not playing above): the channel count then stays as it was.
+		if (restoreStereo && adm->SetStereoPlayout(true) != 0) {
+			RTC_LOG(LS_WARNING) << "setAudioOutputDevice(" << id << "): could not restore stereo playout.";
 		}
 		if (adm->InitPlayout() == 0) {
 			adm->StartPlayout();

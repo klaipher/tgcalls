@@ -26,6 +26,7 @@
 #include "av1/Av1TopLayerFactory.h"
 #endif
 #include "group/GroupExternalAudio.h"
+#include "group/GroupSpatialAudio.h"
 #include "group/GroupAudioFrameObserver.h"
 
 #include "api/audio_codecs/audio_decoder_factory_template.h"
@@ -986,6 +987,7 @@ public:
     _enableSystemMute(descriptor.ios_enableSystemMute),
 #endif
     _isConference(descriptor.isConference),
+    _spatialAudio(descriptor.videoContentType == VideoContentType::Screencast ? nullptr : descriptor.spatialAudio),
     _minOutgoingVideoBitrateKbit(descriptor.minOutgoingVideoBitrateKbit),
     _videoContentType(descriptor.videoContentType),
     _iosInAppScreencast(descriptor.videoContentType == VideoContentType::Screencast && descriptor.iosInAppScreencast),
@@ -1216,6 +1218,10 @@ public:
         peerConnectionFactoryDeps.audio_decoder_factory = calls::audio::wrapFactory(peerConnectionFactoryDeps.audio_decoder_factory, sandboxAudio, _opusDnnWeights);
         if (sandboxAudio) peerConnectionFactoryDeps.audio_mixer = calls::audio::makeMixer();
 #endif
+        // NANOGRAM: Spatial Voices wraps whichever mixer the engine would have used.
+        if (_spatialAudio) {
+            peerConnectionFactoryDeps.audio_mixer = makeSpatialMixer(peerConnectionFactoryDeps.audio_mixer, _spatialAudio);
+        }
 
         // preferHardwareEncoding is what selects the in-app screencast's encoder (DarwinInterface).
 #if defined(TGCALLS_ENABLE_AV1) && TGCALLS_ENABLE_AV1
@@ -1259,6 +1265,9 @@ public:
             if (apmConfigChanged) {
                 builder.SetConfig(apmConfig);
             }
+            if (_spatialAudio) {
+                keepEchoCancellerMultichannel(builder);
+            }
 
             peerConnectionFactoryDeps.audio_processing_builder = webrtc::CustomAudioProcessing(builder.Build(_webrtcEnvironment));
         }
@@ -1267,6 +1276,9 @@ public:
             // Otherwise the engine builds its own default processing module, without the policy.
             webrtc::BuiltinAudioProcessingBuilder builder;
             builder.SetConfig(apmConfig);
+            if (_spatialAudio) {
+                keepEchoCancellerMultichannel(builder);
+            }
             peerConnectionFactoryDeps.audio_processing_builder = webrtc::CustomAudioProcessing(builder.Build(_webrtcEnvironment));
         }
 
@@ -2939,7 +2951,7 @@ public:
     void setAudioOutputDevice(const std::string &id) {
 #ifndef WEBRTC_IOS
         _threads->getWorkerThread()->BlockingCall([&] {
-            SetAudioOutputDeviceById(_audioDeviceModule.get(), id);
+            SetAudioOutputDeviceById(_audioDeviceModule.get(), id, _spatialAudio != nullptr);
         });
 #endif // WEBRTC_IOS
     }
@@ -3543,6 +3555,7 @@ private:
     bool _enableSystemMute{false};
 #endif
     bool _isConference{false};
+    std::shared_ptr<SpatialAudioControl> _spatialAudio; // null: Spatial Voices off
     int _minOutgoingVideoBitrateKbit{100};
     VideoContentType _videoContentType{VideoContentType::None};
     // See GroupInstanceDescriptor::iosInAppScreencast.

@@ -81,6 +81,35 @@ private:
     bool _failed = false;
 };
 
+enum class ScreenFramePlan {
+    // Today's path: the captured NV12 picture is copied to I420, and the encoder copies it back.
+    I420,
+    // The captured picture travels to the encoder as it is (ScreenFrameBuffers.h).
+    Direct,
+    // It travels in a copy of its own format, and the source's buffer is let go at once.
+    Copy
+};
+
+// ReplayKit and ScreenCaptureKit capture from small buffer pools and the broadcast extension has 50 MB, so at
+// most this many captured pictures are out at a time.
+static const int kMaxHeldScreenFrames = 3;
+
+// The screen share's external capturer (CustomExternalCapturer, iOS) with CallsRuntimeSwitches::directScreenShare.
+inline ScreenFramePlan planScreenFrame(bool enabled, uint32_t pixelFormat, bool ioSurfaceBacked, int held) {
+    // Full-range NV12 only, which is what ReplayKit captures. It reaches the peer tagged as full range; the I420
+    // path sends the same values tagged as video range, so the peer's contrast differs between the two. The
+    // H.264 session starts in that path's video-range format and is rebuilt once for the first direct picture.
+    // Video-range pictures come from the live-story camera, which uses this capturer too.
+    const uint32_t k420f = 0x34323066;
+    if (!enabled || pixelFormat != k420f) {
+        return ScreenFramePlan::I420;
+    }
+    if (!ioSurfaceBacked || held >= kMaxHeldScreenFrames) {
+        return ScreenFramePlan::Copy;
+    }
+    return ScreenFramePlan::Direct;
+}
+
 // The camera runs at the rate the adapter wants when its format allows, so frames the adapter
 // would drop are never produced. Never raises the rate above the one configured.
 inline int chooseCaptureFps(int targetFps, int currentFps, double minSupportedFps, double maxSupportedFps) {

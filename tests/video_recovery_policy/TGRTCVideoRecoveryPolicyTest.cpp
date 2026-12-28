@@ -79,6 +79,20 @@ void TestBitrateDeadBand() {
     CHECK_TRUE(!shouldApplyBitrate(0, 0));
 }
 
+void TestExpectedFrameRate() {
+    CHECK_TRUE(expectedFrameRate(30, 25) == 30);
+    CHECK_TRUE(expectedFrameRate(15, 30) == 15);
+    // No rate given: keep the one in use.
+    CHECK_TRUE(expectedFrameRate(0, 25) == 25);
+}
+
+void TestRateIsAppliedWhenTheFrameRateChanges() {
+    CHECK_TRUE(!shouldApplyRate(1000000, 30, 1000000, 30));
+    CHECK_TRUE(shouldApplyRate(1000000, 30, 1000000, 15));
+    CHECK_TRUE(!shouldApplyRate(1000000, 30, 1030000, 30));
+    CHECK_TRUE(shouldApplyRate(1000000, 30, 1050000, 30));
+}
+
 }  // namespace
 
 int main() {
@@ -89,6 +103,8 @@ int main() {
     TestClearAndZeroBudget();
     TestKbpsToBps();
     TestBitrateDeadBand();
+    TestExpectedFrameRate();
+    TestRateIsAppliedWhenTheFrameRateChanges();
     if (g_failures != 0) {
         std::printf("%d failure(s)\n", g_failures);
         return 1;

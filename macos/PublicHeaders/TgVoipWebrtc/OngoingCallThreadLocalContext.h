@@ -372,6 +372,17 @@ typedef NS_ENUM(int32_t, OngoingGroupCallRequestedVideoQuality) {
 #include <TgVoipWebrtc/BroadcastAudioCoreC.h>
 #include <TgVoipWebrtc/BroadcastMediaC.h>
 
+// Spatial Voices: where each participant's tile is. tileCentres: audio ssrc -> the horizontal centre of the tile in the
+// video area, 0 (left) to 1 (right); include entries that are never heard (the own tile), since sides are used only when
+// the tiles are spread. With no spread tiles the voices take fixed seats. centeredSsrcs: heard in the middle whatever
+// the tiles say (shared screen audio, an enlarged participant). A voice moves only while its person is not speaking.
+@interface GroupCallSpatialLayout : NSObject
+
+- (instancetype _Nonnull)initWithTileCentres:(NSDictionary<NSNumber *, NSNumber *> * _Nonnull)tileCentres
+    centeredSsrcs:(NSArray<NSNumber *> * _Nonnull)centeredSsrcs;
+
+@end
+
 @interface GroupCallThreadLocalContext : NSObject
 
 @property (nonatomic, readonly) BroadcastAudioCoreRef _Nonnull broadcastAudioCore;
@@ -428,6 +439,37 @@ typedef NS_ENUM(int32_t, OngoingGroupCallRequestedVideoQuality) {
     isActiveByDefault:(bool)isActiveByDefault
     encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt
     useReferenceImpl:(bool)useReferenceImpl;
+
+/// Spatial Voices (tgcalls group/GroupSpatialAudio.h): a non-nil spatialLayout turns it on for this call, with that
+/// first layout (which may be empty); nil, what the selectors above pass, leaves the call's audio exactly as without it.
+/// A screencast ignores it.
+- (instancetype _Nonnull)initWithQueue:(id<OngoingCallThreadLocalContextQueueWebrtc> _Nonnull)queue
+    networkStateUpdated:(void (^ _Nonnull)(GroupCallNetworkState))networkStateUpdated
+    audioLevelsUpdated:(void (^ _Nonnull)(NSArray<NSNumber *> * _Nonnull))audioLevelsUpdated
+    activityUpdated:(void (^ _Nonnull)(NSArray<NSNumber *> * _Nonnull))activityUpdated
+    inputDeviceId:(NSString * _Nonnull)inputDeviceId
+    outputDeviceId:(NSString * _Nonnull)outputDeviceId
+    videoCapturer:(OngoingCallThreadLocalContextVideoCapturer * _Nullable)videoCapturer
+    requestMediaChannelDescriptions:(id<OngoingGroupCallMediaChannelDescriptionTask> _Nonnull (^ _Nonnull)(NSArray<NSNumber *> * _Nonnull, void (^ _Nonnull)(NSArray<OngoingGroupCallMediaChannelDescription *> * _Nonnull)))requestMediaChannelDescriptions
+    outgoingAudioBitrateKbit:(int32_t)outgoingAudioBitrateKbit
+    dredFixedPacketLossPercent:(int32_t)dredFixedPacketLossPercent
+    dredReceiveEnabled:(bool)dredReceiveEnabled
+    opusDnnWeights:(NSData * _Nullable)opusDnnWeights
+    videoContentType:(OngoingGroupCallVideoContentType)videoContentType
+    enableNoiseSuppression:(bool)enableNoiseSuppression
+    disableAudioInput:(bool)disableAudioInput
+    prioritizeVP8:(bool)prioritizeVP8
+    logPath:(NSString * _Nonnull)logPath
+    statsLogPath:(NSString * _Nonnull)statsLogPath
+    audioDevice:(SharedCallAudioDevice * _Nullable)audioDevice
+    isConference:(bool)isConference
+    isActiveByDefault:(bool)isActiveByDefault
+    encryptDecrypt:(NSData * _Nullable (^ _Nullable)(NSData * _Nonnull, int64_t, bool, int32_t))encryptDecrypt
+    useReferenceImpl:(bool)useReferenceImpl
+    spatialLayout:(GroupCallSpatialLayout * _Nullable)spatialLayout;
+
+// Replaces the whole layout; nothing without Spatial Voices. Call it when the layout changes, not per frame.
+- (void)setSpatialLayout:(GroupCallSpatialLayout * _Nonnull)spatialLayout;
 
 - (void)stop:(void (^ _Nullable)())completion;
 

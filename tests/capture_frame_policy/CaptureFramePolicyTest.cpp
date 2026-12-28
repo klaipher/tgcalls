@@ -108,9 +108,34 @@ void TestDroppedFramesAreNeverCropped() {
     CHECK_TRUE(planCameraCrop(CaptureFramePlan::Drop, true) == CameraCropStrategy::None);
 }
 
+// ---- direct screen share ----
+
+void TestDirectScreenShareOffKeepsTheI420Path() {
+    CHECK_TRUE(planScreenFrame(false, k420f, true, 0) == ScreenFramePlan::I420);
+}
+
+void TestDirectScreenShareOnlyForFullRangeNv12() {
+    CHECK_TRUE(planScreenFrame(true, k420f, true, 0) == ScreenFramePlan::Direct);
+    // ReplayKit's screen pictures are 420f. 420v comes from the live-story camera, which uses the same external
+    // capturer and must not follow a screen-share switch.
+    CHECK_TRUE(planScreenFrame(true, k420v, true, 0) == ScreenFramePlan::I420);
+    CHECK_TRUE(planScreenFrame(true, kBGRA, true, 0) == ScreenFramePlan::I420);
+}
+
+// Past the limit, or without an IOSurface to wrap, the picture is copied in its own format: the source's buffer is
+// let go at once, and the range the encoder signals does not change in the middle of a share.
+void TestDirectScreenShareCopiesInTheSameFormatInsteadOfHoldingMore() {
+    CHECK_TRUE(planScreenFrame(true, k420f, true, kMaxHeldScreenFrames - 1) == ScreenFramePlan::Direct);
+    CHECK_TRUE(planScreenFrame(true, k420f, true, kMaxHeldScreenFrames) == ScreenFramePlan::Copy);
+    CHECK_TRUE(planScreenFrame(true, k420f, false, 0) == ScreenFramePlan::Copy);
+}
+
 } // namespace
 
 int main() {
+    TestDirectScreenShareOffKeepsTheI420Path();
+    TestDirectScreenShareOnlyForFullRangeNv12();
+    TestDirectScreenShareCopiesInTheSameFormatInsteadOfHoldingMore();
     TestNativePathCropsInTheEncoderNotInTheCapturer();
     TestI420PathKeepsItsCropCopy();
     TestDroppedFramesAreNeverCropped();

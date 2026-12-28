@@ -301,6 +301,13 @@ typedef NS_ENUM(int32_t, OngoingCallDataSavingWebrtc) {
 
 /// Local-only call audio switches (Debug Settings). Same rules: nothing negotiated or sent changes.
 + (void)setAdvancedDucking:(bool)enabled;
+// Nanogram Features switches, off by default; set when a call starts, read when the call's engine or screen
+// capturer is made (CallsRuntimeSwitches.h).
++ (void)setRedundancyOnDemand:(bool)enabled;
++ (void)setDirectScreenShare:(bool)enabled;
+// Nanogram Features "callsNetworkPriority", off by default: the call's sockets ask for the interactive video class.
+// Set before the call starts; read when each socket is made.
++ (void)setNetworkPriority:(bool)enabled;
 /// Group calls: 0 both suppressors (default), 1 WebRTC only, 2 RNNoise only. Applies from the next group call.
 + (void)setGroupNoiseMode:(int32_t)mode;
 

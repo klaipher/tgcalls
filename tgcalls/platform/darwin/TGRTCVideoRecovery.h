@@ -52,6 +52,16 @@ inline bool shouldApplyBitrate(uint32_t current, uint32_t next, uint32_t deadBan
     return difference * 100 >= (uint64_t)current * deadBandPercent;
 }
 
+// The rate to tell a hardware encoder to expect; 0 (none given) keeps the one in use.
+inline uint32_t expectedFrameRate(uint32_t requested, uint32_t current) {
+    return requested > 0 ? requested : current;
+}
+
+// A frame rate change is applied at once, a bitrate change only past the dead band.
+inline bool shouldApplyRate(uint32_t currentBps, uint32_t currentFps, uint32_t nextBps, uint32_t nextFps) {
+    return currentFps != nextFps || shouldApplyBitrate(currentBps, nextBps);
+}
+
 }
 }
 

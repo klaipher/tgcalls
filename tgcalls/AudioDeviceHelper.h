@@ -10,7 +10,9 @@ class AudioDeviceModule;
 namespace tgcalls {
 
 void SetAudioInputDeviceById(webrtc::AudioDeviceModule *adm, const std::string &id);
-void SetAudioOutputDeviceById(webrtc::AudioDeviceModule *adm, const std::string &id);
+// restoreStereo: ask for two-channel playout again before it is initialised. The macOS device drops to one channel on a
+// mono device and nothing else brings it back; a device that really is mono drops to one again. Spatial Voices only.
+void SetAudioOutputDeviceById(webrtc::AudioDeviceModule *adm, const std::string &id, bool restoreStereo = false);
 
 } // namespace tgcalls
 

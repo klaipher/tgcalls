@@ -195,3 +195,22 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - What: both group engines keep WebRTC's suppressor off while RNNoise works and follow the toggle on a live call; `TGCALLS_GROUP_RNNOISE` (default 1) at 0 builds the capture processor without RNNoise, for the speaking level only.
 - Where: `group/GroupInstanceReferenceImpl.cpp`, `group/GroupInstanceCustomImpl.cpp`, `group/GroupAudioCapturePostProcessor.*`, `ChannelManagerTest.cpp`. The macro is set by `submodules/TgVoipWebrtc/BUILD` of klaipher/nanogram; `Package.swift` and the CMake builds keep the default.
 - Upstream: no. Sync: keep the macro guards and the direct switch of the processing module on macOS.
+
+### H.265 call encoder: expected frame rate from the call (2026-12-28)
+- What: `TGRTCVideoEncoderH265` passes the codec settings' `maxFramerate` and each `setBitrate:framerate:` rate to
+  `kVTCompressionPropertyKey_ExpectedFrameRate`, as the H.264 encoder does, on every session (before, it was never
+  set: a fixed 25 sat behind low-latency rate control, which is off).
+- Where: `platform/darwin/TGRTCVideoEncoderH265.mm`, `platform/darwin/TGRTCVideoRecovery.h`,
+  `tests/video_recovery_policy/`.
+- Upstream: no.
+- Sync: keep on top of upstream's H.265 encoder. Check: no literal frame rate is set on the compression session.
+
+### Calls: DRED on demand and direct screen-share frames (2026-12-28)
+- What: two runtime switches, off by default. DRED on demand for the P2P Opus encoder factory; 420f screen frames handed to
+  the encoder without the I420 round trip, with a bound on held capture buffers (copies of the same format past it).
+- Where: `CallsRuntimeSwitches.h`, `group/GroupOpusDred.{h,cpp}`, `v2/InstanceV2ReferenceImpl.cpp`,
+  `platform/darwin/CustomExternalCapturer.{h,mm}`, `CaptureFramePolicy.h`, `ScreenFrameBuffers.h`, `tests/screen_frame_buffers/`, `DarwinVideoSource.mm`, `TGRTCCVPixelBuffer.h`,
+  `ios/Sources/OngoingCallThreadLocalContext.mm` and its public header, `tests/capture_frame_policy/`.
+- Upstream: no.
+- Sync: with a switch off, the factory sets nothing new and `passPixelBuffer` takes the copying path. Keep the
+  `isDirectScreenFrame` crop branch in `DarwinVideoTrackSource::OnCapturedFrame` on top of upstream's adaptation.

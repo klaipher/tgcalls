@@ -144,17 +144,17 @@ static void testFrameRateChoice() {
 
 static void testCaptureFrameRateBounds() {
     using namespace tgcalls::cameraformat;
-    // The engine sends 25 fps (VideoCaptureInterfaceImpl adaptToOutgoingLimit); capture must not be faster.
+    // The engine sends 30 fps (VideoCaptureInterfaceImpl adaptToOutgoingLimit); capture must not be faster.
     expect(kCaptureFps == (double)tgcalls::systempolicy::kOutgoingCameraFps, "capture rate equals the fps the engine sends");
     auto a = captureFrameRateBounds({ { 1, 30 } });
-    expect(a.rangeIndex == 0 && a.fastestFps == 25.0, "1-30 range captures at most 25 fps");
+    expect(a.rangeIndex == 0 && a.fastestFps == 30.0, "1-30 range captures at most 30 fps");
     expect(a.slowestFps == 1.0, "the slowest rate stays the range's slowest so low light can stretch exposure");
-    auto b = captureFrameRateBounds({ { 24, 30 } });
-    expect(b.fastestFps == 25.0 && b.slowestFps == 24.0, "24-30 range keeps its own slowest rate");
-    auto c = captureFrameRateBounds({ { 30, 30 } });
-    expect(c.fastestFps == 30.0 && c.slowestFps == 30.0, "a fixed 30 fps range cannot go lower");
+    auto b = captureFrameRateBounds({ { 24, 60 } });
+    expect(b.fastestFps == 30.0 && b.slowestFps == 24.0, "24-60 range keeps its own slowest rate");
+    auto c = captureFrameRateBounds({ { 60, 60 } });
+    expect(c.fastestFps == 60.0 && c.slowestFps == 60.0, "a fixed 60 fps range cannot go lower");
     auto d = captureFrameRateBounds({ { 1, 15 } });
-    expect(d.fastestFps == 15.0 && d.slowestFps == 1.0, "a range below 25 fps uses its fastest rate");
+    expect(d.fastestFps == 15.0 && d.slowestFps == 1.0, "a range below 30 fps uses its fastest rate");
     auto e = captureFrameRateBounds({});
     expect(e.rangeIndex == -1, "no ranges gives no bounds");
     expect(a.slowestFps < a.fastestFps, "the camera is not locked to one frame duration");
