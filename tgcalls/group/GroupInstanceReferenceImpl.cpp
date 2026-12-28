@@ -614,8 +614,16 @@ public:
                 myAudioLevel->set(GroupLevelValue{ level, false });
             });
         }
-        _noiseSuppressionConfiguration =
-            std::make_shared<NoiseSuppressionConfiguration>(descriptor.initialEnableNoiseSuppression);
+        _userNoiseSuppressionEnabled = descriptor.initialEnableNoiseSuppression;
+#if USE_RNNOISE && TGCALLS_GROUP_RNNOISE
+        // Without the RNNoise processor there is nothing to trade the APM suppressor for (as CustomImpl).
+        const bool rnnoiseAvailable = _audioLevelsUpdated && _videoContentType != VideoContentType::Screencast;
+#else
+        const bool rnnoiseAvailable = false;
+#endif
+        _groupNoiseMode = rnnoiseAvailable ? audiopolicy::currentGroupNoiseMode() : audiopolicy::GroupNoiseMode::Both;
+        _noiseSuppressionConfiguration = std::make_shared<NoiseSuppressionConfiguration>(
+            audiopolicy::resolveGroupNoise(_groupNoiseMode, _userNoiseSuppressionEnabled, true).rnnoise);
 
         // The platform wrappers hand the camera over as a VideoCaptureInterface
         // (descriptor.videoCapture when the camera is already on at join,
@@ -769,7 +777,8 @@ public:
                 RTC_LOG(LS_INFO) << "Group call audio processing policy: digital AGC2";
             }
         }
-        deps.audio_processing_builder = webrtc::CustomAudioProcessing(builder.Build(*deps.env));
+        _audioProcessing = builder.Build(*deps.env);
+        deps.audio_processing_builder = webrtc::CustomAudioProcessing(_audioProcessing);
 
         // Opus with the DRED weights (the decoders use them only with the receive trials on).
         deps.audio_encoder_factory = CreateGroupAudioEncoderFactory(_dredFixedPacketLossPercent, _opusDnnWeights, false);
@@ -1013,6 +1022,8 @@ public:
             // macOS: digital microphone gain instead of the adaptive-analog AGC that moves the system slider.
             audioOpts.auto_gain_control = false;
         }
+        // After the PeerConnection, which initialized the voice engine with its own suppressor default.
+        applyNoiseSuppression();
         auto audioSource = _peerConnectionFactory->CreateAudioSource(audioOpts);
         auto audioTrack = _peerConnectionFactory->CreateAudioTrack("audio0", audioSource.get());
 
@@ -1983,9 +1994,33 @@ public:
     }
     void removeIncomingVideoSource(uint32_t) {}
     void setIsNoiseSuppressionEnabled(bool isNoiseSuppressionEnabled) {
-        if (_noiseSuppressionConfiguration) {
-            _noiseSuppressionConfiguration->isEnabled = isNoiseSuppressionEnabled;
+        _userNoiseSuppressionEnabled = isNoiseSuppressionEnabled;
+        applyNoiseSuppression();
+    }
+
+    // Which suppressors run for the toggle and the noise mode (AudioCallPolicy.h), as CustomImpl.
+    // macOS: the WebRTC one is switched on the processing module itself. AudioOptions reach that module only when
+    // the engine starts and through CreateAudioSource; a PeerConnection cannot change them on a live source. iOS and
+    // Android leave it to the voice engine (system voice unit, built-in suppressor).
+    void applyNoiseSuppression() {
+        const auto noise = audiopolicy::resolveGroupNoise(_groupNoiseMode, _userNoiseSuppressionEnabled, true);
+        _noiseSuppressionConfiguration->isEnabled = noise.rnnoise;
+#if defined(WEBRTC_MAC) && !defined(WEBRTC_IOS)
+        if (!_audioProcessing || _videoContentType == VideoContentType::Screencast) {
+            return;
         }
+        _threads->getWorkerThread()->BlockingCall([this, enabled = noise.apmNoiseSuppression]() {
+            auto config = _audioProcessing->GetConfig();
+            if (config.noise_suppression.enabled == enabled) {
+                return;
+            }
+            config.noise_suppression.enabled = enabled;
+            config.noise_suppression.level = webrtc::AudioProcessing::Config::NoiseSuppression::Level::kHigh;
+            _audioProcessing->ApplyConfig(config);
+            RTC_LOG(LS_INFO) << "GroupRef: software noise suppression " << (enabled ? "on" : "off")
+                << " (mode " << static_cast<int>(_groupNoiseMode) << ")";
+        });
+#endif
     }
     void setVideoCapture(std::shared_ptr<VideoCaptureInterface> videoCapture) {
         if (_videoCapture && _videoCapture != videoCapture && _ownPreviewOutputSet) {
@@ -3285,6 +3320,9 @@ private:
     std::set<uint32_t> _pendingDescriptionRequests;
     std::shared_ptr<GRMyAudioLevelHolder> _myAudioLevel;
     std::shared_ptr<NoiseSuppressionConfiguration> _noiseSuppressionConfiguration;
+    webrtc::scoped_refptr<webrtc::AudioProcessing> _audioProcessing;
+    audiopolicy::GroupNoiseMode _groupNoiseMode = audiopolicy::GroupNoiseMode::Both;
+    bool _userNoiseSuppressionEnabled = false;
     bool _isMuted = true;
     GroupEncryptDecryptFunction _e2eEncryptDecrypt;
     std::function<void(uint32_t, const AudioFrame &)> _onAudioFrame;

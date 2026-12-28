@@ -15,6 +15,12 @@
 #define USE_RNNOISE 1
 #endif
 
+// 0 in a build that never turns RNNoise on (the iOS app: the system voice unit suppresses noise), so its model is
+// not linked. The capture processor stays either way: it measures the local speaking level.
+#ifndef TGCALLS_GROUP_RNNOISE
+#define TGCALLS_GROUP_RNNOISE 1
+#endif
+
 struct DenoiseState;
 
 namespace webrtc {

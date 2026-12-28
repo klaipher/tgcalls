@@ -1019,7 +1019,7 @@ public:
         generateSsrcs();
 
         _userNoiseSuppressionEnabled = descriptor.initialEnableNoiseSuppression;
-#if USE_RNNOISE
+#if USE_RNNOISE && TGCALLS_GROUP_RNNOISE
         // Without the RNNoise processor there is nothing to trade the APM suppressor for.
         const bool rnnoiseAvailable = _audioLevelsUpdated && _videoContentType != VideoContentType::Screencast;
 #else
@@ -1876,6 +1876,18 @@ public:
         _outgoingAudioChannel = nullptr;
     }
 
+    auto captureProcessing() const {
+        bool audioInputExpected = true;
+#ifdef WEBRTC_IOS
+        audioInputExpected = !_disableAudioInput;
+#endif
+        return chooseCaptureProcessing(
+            kAudioCallPolicyIsIosBuild,
+            audioInputExpected,
+            SystemVoiceProcessingLatch::failed()
+        );
+    }
+
     void createOutgoingAudioChannel() {
         if (_outgoingAudioChannel) {
             return;
@@ -1895,15 +1907,7 @@ public:
             // Which suppressors run in a group call (WebRTC, RNNoise, both) comes first; the iOS system
             // voice-processing choice may then drop the WebRTC one when that unit is really active.
             const auto noise = audiopolicy::resolveGroupNoise(_groupNoiseMode, _userNoiseSuppressionEnabled, true);
-            bool audioInputExpected = true;
-#ifdef WEBRTC_IOS
-            audioInputExpected = !_disableAudioInput;
-#endif
-            const auto processing = chooseCaptureProcessing(
-                kAudioCallPolicyIsIosBuild,
-                audioInputExpected,
-                SystemVoiceProcessingLatch::failed()
-            );
+            const auto processing = captureProcessing();
             audioOptions.noise_suppression = noise.apmNoiseSuppression && processing.softwareNoiseSuppression;
             if (processing.disableHighpassFilter) {
                 audioOptions.highpass_filter = false;
@@ -3103,7 +3107,19 @@ public:
 
     void setIsNoiseSuppressionEnabled(bool isNoiseSuppressionEnabled) {
         _userNoiseSuppressionEnabled = isNoiseSuppressionEnabled;
-        _noiseSuppressionConfiguration->isEnabled = audiopolicy::resolveGroupNoise(_groupNoiseMode, isNoiseSuppressionEnabled, true).rnnoise;
+        const auto noise = audiopolicy::resolveGroupNoise(_groupNoiseMode, isNoiseSuppressionEnabled, true);
+        _noiseSuppressionConfiguration->isEnabled = noise.rnnoise;
+        // Only this mode trades the WebRTC suppressor for RNNoise, so only here a live channel follows the toggle;
+        // without this it kept both, or neither.
+        if (_groupNoiseMode != audiopolicy::GroupNoiseMode::RNNoiseOnly || !_outgoingAudioChannel || _disableOutgoingAudioProcessing) {
+            return;
+        }
+        webrtc::AudioOptions audioOptions;
+        audioOptions.noise_suppression = noise.apmNoiseSuppression && captureProcessing().softwareNoiseSuppression;
+        // To the engine, as ChannelManager does at channel creation: a send channel only stores the options it is given.
+        _threads->getWorkerThread()->BlockingCall([this, &audioOptions]() {
+            _channelManager->media_engine()->voice().ApplyGlobalOptions(audioOptions);
+        });
     }
 
     void addOutgoingVideoOutput(std::weak_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> sink) {

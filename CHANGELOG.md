@@ -7,6 +7,12 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **Group calls run one noise suppressor in both engines** (2026-12-28, r1230).
+  - `GroupInstanceReferenceImpl` (the Mac's default) follows `GroupNoiseMode` at start and on every toggle. On macOS it switches WebRTC's suppressor on the processing module, because a PeerConnection cannot change `AudioOptions` on a live source.
+  - `GroupInstanceCustomImpl` applies the toggle to a live channel in "RNNoise only" mode with `ApplyGlobalOptions`; a send channel only stores its options.
+  - `TGCALLS_GROUP_RNNOISE` (default 1): at 0 the capture processor only measures the speaking level and needs no RNNoise. iOS sets 0.
+  - Checked: `clang++ -fsyntax-only` as macOS and as iOS with the macro at 0. `ChannelManagerTest` has a new live update check, not yet run; no call was made.
+
 - **Calls on 14.0.0 write the quality line and the route; muted time no longer reads as lost audio** (2026-12-28, r1228).
   - `InstanceV2CompatImpl` asks the PeerConnection for stats every 5 s and logs the same `Call stats` line as `InstanceV2Impl` (audio inbound and remote-inbound reports, the selected candidate pair's send estimate). At stop it repeats the last sample as `(final)`.
   - Its state records carry `local`/`remote` = `turn` or `p2p` from the selected candidate pair.

@@ -8,11 +8,26 @@
 #include "common_audio/resampler/push_sinc_resampler.h"
 #include "modules/audio_processing/audio_buffer.h"
 
-#if USE_RNNOISE
+#if USE_RNNOISE && TGCALLS_GROUP_RNNOISE
 #include "rnnoise.h"
 #endif
 
 namespace tgcalls {
+
+namespace {
+
+// RNNoise's frame, 10 ms at 48 kHz; the level measurement keeps the same framing without it.
+constexpr size_t kProcessingFrameSize = 480;
+
+bool wantsRNNoise(std::shared_ptr<NoiseSuppressionConfiguration> const &configuration) {
+#if TGCALLS_GROUP_RNNOISE
+    return configuration && configuration->isEnabled;
+#else
+    return false;
+#endif
+}
+
+} // namespace
 
 VadHistory::VadHistory() {
     for (int i = 0; i < kLength; i++) {
@@ -57,16 +72,19 @@ _updated(updated),
 _noiseSuppressionConfiguration(noiseSuppressionConfiguration),
 _externalAudioSamples(externalAudioSamples),
 _externalAudioSamplesMutex(externalAudioSamplesMutex) {
-    int frameSize = rnnoise_get_frame_size();
-    _frameSamples.resize(frameSize);
+    _frameSamples.resize(kProcessingFrameSize);
 
+#if TGCALLS_GROUP_RNNOISE
     _denoiseState = rnnoise_create(nullptr);
+#endif
 }
 
 AudioCapturePostProcessor::~AudioCapturePostProcessor() {
+#if TGCALLS_GROUP_RNNOISE
     if (_denoiseState) {
         rnnoise_destroy(_denoiseState);
     }
+#endif
 }
 
 void AudioCapturePostProcessor::Initialize(int sample_rate_hz, int num_channels) {
@@ -79,9 +97,11 @@ void AudioCapturePostProcessor::Process(webrtc::AudioBuffer *buffer) {
     if (buffer->num_channels() != 1) {
         return;
     }
+#if TGCALLS_GROUP_RNNOISE
     if (!_denoiseState) {
         return;
     }
+#endif
 
     size_t captureFrames = buffer->num_frames();
     size_t processingFrames = _frameSamples.size();
@@ -102,7 +122,7 @@ void AudioCapturePostProcessor::Process(webrtc::AudioBuffer *buffer) {
     // dropped, only feeding the speech detector). While the round trip is on, every frame goes through both
     // resamplers (including the ones RNNoise skipped for being quiet), so the delay is constant and the
     // resampler history never goes stale.
-    const bool roundTrip = modified || (_noiseSuppressionConfiguration && _noiseSuppressionConfiguration->isEnabled);
+    const bool roundTrip = modified || wantsRNNoise(_noiseSuppressionConfiguration);
     if (roundTrip) {
         _fromProcessingRate->Resample(_processingSamples.data(), processingFrames, buffer->channels()[0], captureFrames);
     }
@@ -119,12 +139,14 @@ bool AudioCapturePostProcessor::processAtProcessingRate(float *samples) {
 
     if (_noiseSuppressionConfiguration) {
         float vadProbability = 0.0f;
-        if (_noiseSuppressionConfiguration->isEnabled) {
+        if (wantsRNNoise(_noiseSuppressionConfiguration)) {
+#if TGCALLS_GROUP_RNNOISE
             if (sourcePeak >= 0.01f) {
                 vadProbability = rnnoise_process_frame(_denoiseState, _frameSamples.data(), samples);
                 memcpy(samples, _frameSamples.data(), frames * sizeof(float));
                 modified = true;
             }
+#endif
         } else {
             vadProbability = _peakSpeechDetector.update(sourcePeak) ? 1.0f : 0.0f;
         }

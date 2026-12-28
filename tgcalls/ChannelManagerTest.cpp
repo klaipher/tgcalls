@@ -5,6 +5,7 @@
 //   playout and recording running with a callback into freed audio state.
 // - A voice channel's audio options reach the audio processing. M123's voice channel applied them engine-wide when it
 //   was created and when it started sending; M159's never does (only Init and ApplyGlobalOptions do).
+//   GroupInstanceCustomImpl's noise suppression toggle uses ApplyGlobalOptions on a live channel for that reason.
 // - tgcalls and the WebRTC library see one AudioOptions layout: WEBRTC_IOS adds a field to it, so both sides must agree
 //   on the define (the macOS host builds WebRTC without it, as tgcalls' host targets are built).
 
@@ -157,6 +158,18 @@ void TestVoiceChannelOptionsReachTheAudioProcessing() {
     const webrtc::AudioProcessing::Config after = audioProcessing->GetConfig();
     CHECK_TRUE(after.noise_suppression.enabled == *options.noise_suppression);
     CHECK_TRUE(after.high_pass_filter.enabled == *options.highpass_filter);
+
+    // The live toggle: off and on again with the channel there, leaving what it did not set alone.
+    for (const bool enabled : { false, true }) {
+        webrtc::AudioOptions update;
+        update.noise_suppression = enabled;
+        thread->BlockingCall([&]() {
+            channelManager->media_engine()->voice().ApplyGlobalOptions(update);
+        });
+        const webrtc::AudioProcessing::Config live = audioProcessing->GetConfig();
+        CHECK_TRUE(live.noise_suppression.enabled == enabled);
+        CHECK_TRUE(live.high_pass_filter.enabled == *options.highpass_filter);
+    }
 
     channelManager->DestroyChannel(channel);
     thread->BlockingCall([&]() {

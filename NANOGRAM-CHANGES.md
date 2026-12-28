@@ -190,3 +190,8 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Why: one leaked pool buffer per failed frame, and stale pool content shown after a failed copy.
 - Where: `tgcalls/platform/darwin/VideoSampleBufferView.mm`, `VideoSampleBufferViewMac.mm`.
 - Upstream: yes (a plain leak fix). Sync: re-apply the release on the error path if upstream rewrites the view.
+
+### One noise suppressor in group calls; RNNoise optional (2026-12-28)
+- What: both group engines keep WebRTC's suppressor off while RNNoise works and follow the toggle on a live call; `TGCALLS_GROUP_RNNOISE` (default 1) at 0 builds the capture processor without RNNoise, for the speaking level only.
+- Where: `group/GroupInstanceReferenceImpl.cpp`, `group/GroupInstanceCustomImpl.cpp`, `group/GroupAudioCapturePostProcessor.*`, `ChannelManagerTest.cpp`. The macro is set by `submodules/TgVoipWebrtc/BUILD` of klaipher/nanogram; `Package.swift` and the CMake builds keep the default.
+- Upstream: no. Sync: keep the macro guards and the direct switch of the processing module on macOS.
