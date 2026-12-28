@@ -71,6 +71,45 @@ void TestSendOnlyAndReceiveOnlyLines() {
     CHECK_TRUE(formatCallStatsLine(receiveOnly, nullptr, false).find("tx lost") == std::string::npos);
 }
 
+void TestSilentConcealmentIsPrintedApartFromTheAudiblePart() {
+    CallStatsSample muted = makeSample();
+    muted.concealedSamples = 240000;
+    muted.silentConcealedSamples = 240000;
+    const std::string line = formatCallStatsLine(muted, nullptr, false);
+    CHECK_TRUE(line.find("concealed 0.0% (interval 0.0%), silent 50.0%") != std::string::npos);
+    CHECK_TRUE(line.find("peer muted") == std::string::npos);
+
+    const CallStatsSample previous = makeSample();
+    CallStatsSample mixed = makeSample();
+    mixed.totalSamples += 120000;
+    mixed.concealedSamples += 36000;
+    mixed.silentConcealedSamples += 24000;
+    // Whole call: (40800 - 24000) / 600000; interval: (36000 - 24000) / 120000.
+    CHECK_TRUE(formatCallStatsLine(mixed, &previous, false).find("concealed 2.8% (interval 10.0%), silent 4.0%") != std::string::npos);
+}
+
+void TestSilentLargerThanConcealedDoesNotUnderflow() {
+    CallStatsSample current = makeSample();
+    current.silentConcealedSamples = current.concealedSamples + 960;
+    CHECK_TRUE(concealedPercent(current, nullptr) == 0.0);
+    const CallStatsSample previous = makeSample();
+    current.totalSamples += 48000;
+    CHECK_TRUE(concealedPercent(current, &previous) < 0.0);
+}
+
+void TestPeerMutedIsMarked() {
+    CallStatsSample sample = makeSample();
+    sample.peerMuted = true;
+    CHECK_TRUE(formatCallStatsLine(sample, nullptr, false).find(", peer muted") != std::string::npos);
+}
+
+void TestRouteNameOfACandidate() {
+    CHECK_TRUE(std::string(routeName("relay")) == "turn");
+    CHECK_TRUE(std::string(routeName("local")) == "p2p");
+    CHECK_TRUE(std::string(routeName("stun")) == "p2p");
+    CHECK_TRUE(std::string(routeName("prflx")) == "p2p");
+}
+
 } // namespace
 
 int main() {
@@ -79,6 +118,10 @@ int main() {
     TestIntervalConcealmentUsesThePreviousSample();
     TestNoNewSamplesIsReportedAsZeroNotNan();
     TestSendOnlyAndReceiveOnlyLines();
+    TestSilentConcealmentIsPrintedApartFromTheAudiblePart();
+    TestSilentLargerThanConcealedDoesNotUnderflow();
+    TestPeerMutedIsMarked();
+    TestRouteNameOfACandidate();
     if (g_failures != 0) {
         std::printf("%d failure(s)\n", g_failures);
         return 1;

@@ -3,6 +3,7 @@
 #endif
 #include "BoundedHistory.h"
 #include "CallLogRedaction.h"
+#include "CallStatsLine.h"
 #include "v2/InstanceV2CompatImpl.h"
 
 #include "LogSinkImpl.h"
@@ -44,6 +45,7 @@
 #include "pc/peer_connection_proxy.h"
 #include "api/rtc_event_log/rtc_event_log_factory.h"
 #include "api/stats/rtc_stats_report.h"
+#include "api/stats/rtcstats_objects.h"
 #include "v2/MediaStatsForTesting.h"
 #include "api/enable_media.h"
 #include "p2p/client/basic_port_allocator.h"
@@ -337,6 +339,44 @@ struct NetworkStateLogRecord {
 struct NetworkBitrateLogRecord {
     int32_t bitrate = 0;
 };
+
+// The 1:1 quality line's numbers out of a PeerConnection stats report.
+callstats::CallStatsSample callStatsSample(const webrtc::RTCStatsReport &report) {
+    callstats::CallStatsSample sample;
+    // Renegotiation can leave an idle audio stream beside the live one: take the one that carries the packets.
+    for (const auto *inbound : report.GetStatsOfType<webrtc::RTCInboundRtpStreamStats>()) {
+        const int packetsReceived = (int)inbound->packets_received.value_or(0);
+        if (inbound->kind.value_or("") != "audio" || (sample.hasReceive && packetsReceived <= sample.packetsReceived)) {
+            continue;
+        }
+        sample.hasReceive = true;
+        sample.packetsReceived = packetsReceived;
+        sample.packetsLost = inbound->packets_lost.value_or(0);
+        sample.jitterMs = (int)(inbound->jitter.value_or(0.0) * 1000.0);
+        sample.totalSamples = inbound->total_samples_received.value_or(0);
+        sample.concealedSamples = inbound->concealed_samples.value_or(0);
+        sample.silentConcealedSamples = inbound->silent_concealed_samples.value_or(0);
+        sample.concealmentEvents = inbound->concealment_events.value_or(0);
+    }
+    for (const auto *remote : report.GetStatsOfType<webrtc::RTCRemoteInboundRtpStreamStats>()) {
+        if (remote->kind.value_or("") != "audio") {
+            continue;
+        }
+        sample.hasSend = true;
+        sample.sendPacketsLost = remote->packets_lost.value_or(0);
+        sample.sendFractionLost = (float)remote->fraction_lost.value_or(0.0);
+        sample.rttMs = (int64_t)(remote->round_trip_time.value_or(0.0) * 1000.0);
+    }
+    for (const auto *transport : report.GetStatsOfType<webrtc::RTCTransportStats>()) {
+        if (!transport->selected_candidate_pair_id) {
+            continue;
+        }
+        if (const auto *pair = report.GetAs<webrtc::RTCIceCandidatePairStats>(*transport->selected_candidate_pair_id)) {
+            sample.sendBandwidthBps = (int)pair->available_outgoing_bitrate.value_or(0.0);
+        }
+    }
+    return sample;
+}
 
 } // namespace
 
@@ -922,9 +962,45 @@ public:
             }
 
             strong->writeStateLogRecords();
+            strong->_statsLogTick++;
+            if (!strong->_isStopped.load() && strong->_statsLogTick % callstats::kLogEveryTicks == 0) {
+                strong->requestCallStats();
+            }
 
             strong->beginLogTimer(1000);
         }, webrtc::TimeDelta::Millis(delayMs));
+    }
+
+    // One compact quality line in the call log, the same as InstanceV2Impl's. Media thread.
+    void requestCallStats() {
+        if (!_peerConnection) {
+            return;
+        }
+        const auto weak = std::weak_ptr<InstanceV2CompatImplInternal>(shared_from_this());
+        auto callback = webrtc::make_ref_counted<StatsCollectorCallbackAdapter>([weak, threads = _threads](const webrtc::scoped_refptr<const webrtc::RTCStatsReport> &report) {
+            if (!report) {
+                return;
+            }
+            const auto sample = callStatsSample(*report);
+            threads->getMediaThread()->PostTask([weak, sample]() {
+                const auto strong = weak.lock();
+                if (!strong || strong->_isStopped.load()) {
+                    return;
+                }
+                strong->logCallStats(sample);
+            });
+        });
+        _peerConnection->GetStats(callback.get());
+    }
+
+    void logCallStats(callstats::CallStatsSample sample) {
+        if (!sample.hasReceive && !sample.hasSend) {
+            return;
+        }
+        sample.peerMuted = _isRemoteMuted;
+        RTC_LOG(LS_INFO) << callstats::formatCallStatsLine(sample, _lastCallStatsSample ? &*_lastCallStatsSample : nullptr, false);
+        _previousCallStatsSample = _lastCallStatsSample;
+        _lastCallStatsSample = sample;
     }
 
     void beginCheckConnectionTimer() {
@@ -1560,6 +1636,8 @@ public:
     }
 
     void processMediaState(signaling::MediaStateMessage const &mediaState) {
+        _isRemoteMuted = mediaState.isMuted;
+
         AudioState mappedAudioState;
         if (mediaState.isMuted) {
             mappedAudioState = AudioState::Muted;
@@ -1641,6 +1719,11 @@ public:
         NetworkStateLogRecord record;
         record.isConnected = _isConnected;
         record.connection = _currentConnectionDescription;
+        if (_currentConnectionDescription) {
+            record.route = InstanceNetworking::RouteDescription(
+                callstats::routeName(_currentConnectionDescription->local.type),
+                callstats::routeName(_currentConnectionDescription->remote.type));
+        }
         record.isFailed = _isFailed;
 
         if (!_currentNetworkStateLogRecord || !(_currentNetworkStateLogRecord.value() == record)) {
@@ -2007,6 +2090,10 @@ public:
 
     void stop(std::function<void(FinalState)> completion) {
         _isStopped = true;
+        // The stats request is asynchronous and the connection closes now: the final line repeats the last sample.
+        if (_lastCallStatsSample) {
+            RTC_LOG(LS_INFO) << callstats::formatCallStatsLine(*_lastCallStatsSample, _previousCallStatsSample ? &*_previousCallStatsSample : nullptr, true);
+        }
         if (_peerConnection) {
             _peerConnection->Close();
         }
@@ -2152,6 +2239,10 @@ private:
 
     bool _isConnected = false;
     bool _isFailed = false;
+    bool _isRemoteMuted = false;
+    int _statsLogTick = 0;
+    std::optional<callstats::CallStatsSample> _lastCallStatsSample;
+    std::optional<callstats::CallStatsSample> _previousCallStatsSample;
     int64_t _lastDisconnectedTimestamp = 0;
     int32_t _disconnectReportGeneration = 0;
     int64_t _lastIceRestartTimestamp = 0;

@@ -176,7 +176,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
   interruption the restart (WebRTC-Audio-iOS-Holding's workaround) is unchanged.
 
 ### Call quality line in the log (2026-12-15)
-- What: a 1:1 call (`InstanceV2Impl`) logs `Call stats: ...` every 5 seconds and when it stops (new, upstream logs none).
+- What: a 1:1 call (`InstanceV2Impl` and `InstanceV2CompatImpl`) logs `Call stats: ...` every 5 seconds and when it stops (new, upstream logs none). `concealed` counts audible concealment only, `silent` the rest; `peer muted` follows the other side's last media state. `InstanceV2CompatImpl` also writes the `turn`/`p2p` route into its state records, as the other engines do (2026-12-28). Its final line repeats the last sample, because `GetStats` is asynchronous and `stop()` closes the connection at once. Tests: `tests/call_stats_line`.
 
 ### macOS screen-share picker and share on ScreenCaptureKit only (2026-12-19, 1bb43c8, d08746c)
 - What: the Mac picker tiles come from `SCScreenshotManager` (`ScreenCaptureKitThumbnailer`, one image per tick at tile size, one request in flight, shared `SCShareableContent` cache) and the live preview from one `SCStream` (`ScreenCaptureKitCapturer`). The display and window list uses `CGGetActiveDisplayList` and webrtc's `GetWindowList`. `DesktopSharingCapturer.mm` is ScreenCaptureKit only: the legacy `DesktopCaptureSourceHelper` renderer is gone, an uncreatable capturer is a fatal-error callback, and the defaults keys `TGCallsDisableScreenCaptureKit` and `tgcalls.useLegacyScreenCapture` do nothing.

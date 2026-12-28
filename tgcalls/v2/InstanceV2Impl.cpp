@@ -1463,6 +1463,7 @@ public:
             return;
         }
         callstats::CallStatsSample sample;
+        sample.peerMuted = _isRemoteMuted;
         _threads->getWorkerThread()->BlockingCall([&]() {
             sample.sendBandwidthBps = _call->GetStats().send_bandwidth_bps;
             if (_outgoingAudioChannel) {
@@ -1486,6 +1487,7 @@ public:
                     sample.totalSamples = receiver.total_samples_received;
                     sample.concealedSamples = receiver.concealed_samples;
                     sample.concealmentEvents = receiver.concealment_events;
+                    sample.silentConcealedSamples = receiver.silent_concealed_samples;
                 }
             }
         });
@@ -2073,6 +2075,7 @@ public:
             }
         } else if (const auto mediaState = std::get_if<signaling::MediaStateMessage>(messageData)) {
             AudioState mappedAudioState;
+            _isRemoteMuted = mediaState->isMuted;
             if (mediaState->isMuted) {
                 mappedAudioState = AudioState::Muted;
             } else {
@@ -2577,6 +2580,7 @@ private:
     int _statsLogTick = 0;
     bool _isStopped = false;
     std::optional<callstats::CallStatsSample> _lastCallStatsSample;
+    bool _isRemoteMuted = false;
 
     std::optional<InstanceNetworking::State> _networkState;
 

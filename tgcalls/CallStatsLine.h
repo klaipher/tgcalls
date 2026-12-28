@@ -1,7 +1,7 @@
 #ifndef TGCALLS_CALL_STATS_LINE_H
 #define TGCALLS_CALL_STATS_LINE_H
 
-// The compact quality line a 1:1 call (InstanceV2Impl) writes to its log every few seconds and once more when it ends
+// The compact quality line a 1:1 call (InstanceV2Impl, InstanceV2CompatImpl) writes to its log every few seconds and once more when it ends
 // (CALL-07): loss, jitter, round trip, concealment and the send estimate, the numbers the call logs lacked to judge
 // 20 ms packets, deep PLC and DRED on real links. Header only so host tests can include it without WebRTC; the engine
 // fills a CallStatsSample from stats WebRTC already keeps (no extra timer, no extra measurement).
@@ -25,6 +25,10 @@ struct CallStatsSample {
     uint64_t totalSamples = 0;
     uint64_t concealedSamples = 0;
     uint64_t concealmentEvents = 0;
+    // The part of concealedSamples that was played as silence, mostly while the other side sends nothing.
+    uint64_t silentConcealedSamples = 0;
+    // The last media state from the other side says its microphone is off.
+    bool peerMuted = false;
     // Outgoing audio (VoiceSenderInfo), loss as the remote reports it.
     bool hasSend = false;
     int sendPacketsLost = 0;
@@ -34,15 +38,25 @@ struct CallStatsSample {
     int sendBandwidthBps = 0;
 };
 
-// Percent of samples concealed between two samples (the whole call when previous is null), or -1 when no sample
-// arrived in between.
+// Route word of the selected candidate, as NativeNetworkingImpl reports it: "turn" for a relay, else "p2p".
+inline const char *routeName(const std::string &candidateType) {
+    return candidateType == "relay" ? "turn" : "p2p";
+}
+
+inline uint64_t audibleConcealedSamples(const CallStatsSample &sample) {
+    return sample.concealedSamples > sample.silentConcealedSamples ? sample.concealedSamples - sample.silentConcealedSamples : 0;
+}
+
+// Percent of samples concealed audibly (silent concealment left out) between two samples (the whole call when previous
+// is null), or -1 when no sample arrived in between.
 inline double concealedPercent(const CallStatsSample &current, const CallStatsSample *previous) {
     const uint64_t baseTotal = previous ? previous->totalSamples : 0;
-    const uint64_t baseConcealed = previous ? previous->concealedSamples : 0;
-    if (current.totalSamples <= baseTotal || current.concealedSamples < baseConcealed) {
+    const uint64_t baseConcealed = previous ? audibleConcealedSamples(*previous) : 0;
+    const uint64_t concealed = audibleConcealedSamples(current);
+    if (current.totalSamples <= baseTotal || concealed < baseConcealed) {
         return -1.0;
     }
-    return 100.0 * double(current.concealedSamples - baseConcealed) / double(current.totalSamples - baseTotal);
+    return 100.0 * double(concealed - baseConcealed) / double(current.totalSamples - baseTotal);
 }
 
 inline void appendFormatted(std::string &line, const char *text, int length, size_t capacity) {
@@ -63,8 +77,12 @@ inline std::string formatCallStatsLine(const CallStatsSample &current, const Cal
     if (current.hasReceive) {
         const double concealedAll = concealedPercent(current, nullptr);
         const double concealedRecent = concealedPercent(current, previous);
-        length = std::snprintf(buffer, sizeof(buffer), ", rx %d pkts lost %d jitter %d ms concealed %.1f%% (interval %.1f%%) events %llu", current.packetsReceived, current.packetsLost, current.jitterMs, concealedAll < 0.0 ? 0.0 : concealedAll, concealedRecent < 0.0 ? 0.0 : concealedRecent, (unsigned long long)current.concealmentEvents);
+        const double silentAll = current.totalSamples == 0 ? 0.0 : 100.0 * double(current.silentConcealedSamples) / double(current.totalSamples);
+        length = std::snprintf(buffer, sizeof(buffer), ", rx %d pkts lost %d jitter %d ms concealed %.1f%% (interval %.1f%%), silent %.1f%% events %llu", current.packetsReceived, current.packetsLost, current.jitterMs, concealedAll < 0.0 ? 0.0 : concealedAll, concealedRecent < 0.0 ? 0.0 : concealedRecent, silentAll, (unsigned long long)current.concealmentEvents);
         appendFormatted(line, buffer, length, sizeof(buffer));
+    }
+    if (current.peerMuted) {
+        line.append(", peer muted");
     }
     return line;
 }

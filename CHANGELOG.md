@@ -7,6 +7,12 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **Calls on 14.0.0 write the quality line and the route; muted time no longer reads as lost audio** (2026-12-28, r1228).
+  - `InstanceV2CompatImpl` asks the PeerConnection for stats every 5 s and logs the same `Call stats` line as `InstanceV2Impl` (audio inbound and remote-inbound reports, the selected candidate pair's send estimate). At stop it repeats the last sample as `(final)`.
+  - Its state records carry `local`/`remote` = `turn` or `p2p` from the selected candidate pair.
+  - `concealed` in the line is now concealed minus silent concealment, `silent X%` is printed apart, and `peer muted` marks the other side's microphone being off (`CallStatsLine.h`).
+  - Checked: `tests/call_stats_line/run.sh`, `clang++ -fsyntax-only` of the two engines against the iOS SDK. Not yet run on a device.
+
 - **iOS: the system mutes the microphone, and reports speech while it is muted** (2026-12-27, r1227). `enableSystemMute` was a dead switch on the shared call device: the children answered "no hardware mute", so `kAUVoiceIOProperty_MuteOutput` was never written and the muted-speech listener, which needs it, never fired. Now:
   - Every transport in `SharedAudioDeviceMixer` carries its call's mute; the system mute is on only while ALL calls on the device are muted (`isMicrophoneMuted()`), so a conference that joins muted does not silence a 1:1 call that is still talking. The group engines set it through their child device, the 1:1 context through `setIsMuted:` (its engines only stop sending).
   - The voice processing unit starts unmuted (it started muted, which would have silenced every 1:1 call) and gets the mute whenever it changes, before every start and when it is made again; before, a change during an interruption was lost. `AudioDeviceModuleIOS` keeps a mute requested before `Init()`.
