@@ -471,6 +471,9 @@ typedef NS_ENUM(int32_t, OngoingGroupCallRequestedVideoQuality) {
 // Replaces the whole layout; nothing without Spatial Voices. Call it when the layout changes, not per frame.
 - (void)setSpatialLayout:(GroupCallSpatialLayout * _Nonnull)spatialLayout;
 
+// The listener's head, in degrees from straight ahead, positive to the left; nothing without Spatial Voices.
+- (void)setSpatialListenerYaw:(float)degrees;
+
 - (void)stop:(void (^ _Nullable)())completion;
 
 - (void)setManualAudioSessionIsActive:(bool)isAudioSessionActive;

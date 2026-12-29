@@ -284,6 +284,25 @@ void testSides() {
 
 // ------------------------------------------------------------------------------------------------- the layout rules
 
+void testHeadYaw() {
+    bool same = true;
+    for (float azimuth = -40.0f; azimuth <= 40.0f; azimuth += 1.0f) {
+        const spatial::Gains plain = spatial::gainsForAzimuth(azimuth);
+        const spatial::Gains still = spatial::gainsForAzimuth(spatial::turnedAzimuth(azimuth, 0.0f));
+        same = same && plain.left == still.left && plain.right == still.right;
+    }
+    CHECK(same);
+    // Head turned left: the voice ahead is now on the right, so the left ear is the quieter one.
+    const spatial::Gains left = spatial::gainsForAzimuth(spatial::turnedAzimuth(0.0f, 20.0f));
+    CHECK(left.left < 1.0f && left.right == 1.0f);
+    CHECK(spatial::gainsForAzimuth(spatial::turnedAzimuth(30.0f, 90.0f)).left == spatial::gainsForAzimuth(40.0f).left);
+    CHECK(spatial::gainsForAzimuth(spatial::turnedAzimuth(20.0f, -20.0f)).right == 1.0f);
+    CHECK(spatial::gainsForAzimuth(spatial::turnedAzimuth(20.0f, -20.0f)).left == 1.0f);
+    tgcalls::CallsRuntimeSwitches::setSpatialVoicesDegrees(0);
+    CHECK(spatial::turnedAzimuth(0.0f, 20.0f) == 0.0f);
+    tgcalls::CallsRuntimeSwitches::setSpatialVoicesDegrees(40);
+}
+
 struct Room {
     std::shared_ptr<SpatialAudioControl> control = std::make_shared<SpatialAudioControl>();
     std::vector<std::unique_ptr<spatial::VoiceState>> states;
@@ -504,6 +523,7 @@ int main() {
     testRamp();
     testUnchanged();
     testSides();
+    testHeadYaw();
     testTiles();
     testSeats();
     testThreads(false);

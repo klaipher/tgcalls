@@ -14,6 +14,14 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Upstream: no.
 - Sync: `Package.swift` excludes the directory until the Mac app wires it; the app's build needs WebRTC and RNNoise headers on the include path.
 
+### Spatial voices in group calls (2026-12-28)
+- What: each remote voice of a group call is panned to its person's place in the grid; width 0 to 40 degrees
+  (`CallsRuntimeSwitches::spatialVoicesDegrees`, 0 = off), optionally turned against the listener's head
+  (`SpatialAudioControl::setListenerYaw`).
+- Where: `tgcalls/group/GroupSpatialAudio.h`, the mixer hook in the group instances, `macos/` bridge, `tests/group_spatial/`.
+- Why: owner request; the Mac app only so far.
+- Upstream: no. Sync: the mixer must keep asking the source for frames through the wrapper.
+
 ### macOS platform layer
 - What: ScreenCaptureKit screen sharing (upstream 13.4.0's `ScreenCaptureKitCapturer` behind `DesktopSharingCapturer`, with our H28 fixes on top: own app excluded from display shares, sRGB and BT.601 tagging, still-screen repeat at most 10 per second, no stale picture after a pause), VideoToolbox decoders and
   H.265 encoder recovery (the livestream VideoToolbox decode went with upstream's old livestream player in the 13.5 sync), low-latency VideoToolbox rate control for call video, Metal renderer converts YCbCr with the

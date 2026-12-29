@@ -7,6 +7,10 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **Group spatial audio follows the listener's head** (2026-12-29, r1230).
+  - `SpatialAudioControl::setListenerYaw` (degrees, positive to the left) is added to each voice's azimuth when a frame is panned (`spatial::turnedAzimuth`); the stored places do not change. Yaw 0 is sample-identical, width 0 ignores it. macOS bridge: `-setSpatialListenerYaw:`. No iOS bridge yet.
+  - Checked: `tests/group_spatial` (`testHeadYaw`). Not tried with headphones.
+
 - **Mac camera captures at the rate the engine sends** (2026-12-28, r1230).
   - `TGCameraFormatSelection.h` `kCaptureFps` was still 25 after a7f2632 raised `kOutgoingCameraFps` to 30, so the Mac sent 25. It is now derived from that constant.
   - Checked: `tests/video_support/run.sh`. No call was made.

@@ -2023,6 +2023,12 @@ if (spatialLayout != nil) {
     }
 }
 
+- (void)setSpatialListenerYaw:(float)degrees {
+    if (_spatialAudio) {
+        _spatialAudio->setListenerYaw(degrees);
+    }
+}
+
 - (void)setRequestedVideoChannels:(NSArray<OngoingGroupCallRequestedVideoChannel *> * _Nonnull)requestedVideoChannels {
     if (_instance) {
         std::vector<tgcalls::VideoChannelDescription> mappedChannels;

@@ -58,6 +58,12 @@ struct Gains {
     float right = 1.0f;
 };
 
+// Positive yaw is the listener's head turned left (CoreMotion's sense): the voice is then more to the right of the face.
+// The result may leave the range; gainsForAzimuth clamps it. With the width off (0) the head turns nothing.
+inline float turnedAzimuth(float azimuth, float listenerYaw) {
+    return CallsRuntimeSwitches::spatialVoicesDegrees() == 0 ? 0.0f : azimuth + listenerYaw;
+}
+
 // Positive azimuth is to the right.
 inline Gains gainsForAzimuth(float azimuth) {
     Gains gains;
@@ -139,6 +145,14 @@ public:
         }
         // `layout` now holds the old vectors and frees them here, outside the lock the audio thread takes.
     }
+
+    // Head turning (see spatial::turnedAzimuth), from any thread. Applied when a frame is panned, not to the stored
+    // places: a voice turns with the head also while its person speaks.
+    void setListenerYaw(float degrees) {
+        _listenerYaw.store(std::isfinite(degrees) ? degrees : 0.0f, std::memory_order_relaxed);
+    }
+
+    std::atomic<float> const &listenerYaw() const { return _listenerYaw; }
 
     // Once per 10 ms mix, on the audio thread. Allocates nothing.
     void tick(std::vector<spatial::VoiceState *> const &voices) {
@@ -272,6 +286,7 @@ private:
         return spatial::kSeats[static_cast<size_t>(std::max_element(distance.begin(), distance.end()) - distance.begin())];
     }
 
+    std::atomic<float> _listenerYaw{0.0f};
     std::mutex _mutex;
     Layout _layout;
     std::array<Memory, kMemories> _memories = {};
@@ -305,7 +320,7 @@ public:
         if (!source) {
             return false;
         }
-        auto voice = std::make_unique<Voice>(source, _channels);
+        auto voice = std::make_unique<Voice>(source, _channels, _control->listenerYaw());
         Voice *raw = voice.get();
         {
             std::lock_guard<std::mutex> lock(_mutex);
@@ -354,10 +369,11 @@ protected:
 private:
     class Voice final : public Source {
     public:
-        Voice(Source *source_, std::atomic<size_t> const &channels) :
+        Voice(Source *source_, std::atomic<size_t> const &channels, std::atomic<float> const &listenerYaw) :
         source(source_),
         state(static_cast<uint32_t>(source_->Ssrc())),
-        _channels(channels) {}
+        _channels(channels),
+        _listenerYaw(listenerYaw) {}
 
         AudioFrameInfo GetAudioFrameWithInfo(int sampleRate, webrtc::AudioFrame *frame) override {
             const AudioFrameInfo info = source->GetAudioFrameWithInfo(sampleRate, frame);
@@ -378,7 +394,8 @@ private:
                 _hasApplied = true;
                 return info;
             }
-            const spatial::Gains target = spatial::gainsForAzimuth(spatial::chosenWidth(state.azimuth.load(std::memory_order_relaxed)));
+            const float azimuth = spatial::chosenWidth(state.azimuth.load(std::memory_order_relaxed));
+            const spatial::Gains target = spatial::gainsForAzimuth(spatial::turnedAzimuth(azimuth, _listenerYaw.load(std::memory_order_relaxed)));
             const spatial::Gains from = _hasApplied ? _applied : target;
             frame->SetLayoutAndNumChannels(webrtc::CHANNEL_LAYOUT_STEREO, 2);
             spatial::panInPlace(frame->mutable_data(), samples, from, target);
@@ -395,6 +412,7 @@ private:
 
     private:
         std::atomic<size_t> const &_channels;
+        std::atomic<float> const &_listenerYaw;
         spatial::Gains _applied;
         bool _hasApplied = false;
     };
