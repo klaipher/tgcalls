@@ -5,5 +5,5 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OWT="${TG_OWT:-$HERE/../../../webrtc}"
 OUT="${TMPDIR:-/tmp}/tgcalls-audio-device-mac-tests"
-xcrun clang++ -std=c++20 -O1 -I"$OWT" "$HERE/AudioDeviceMacOptionsTests.cpp" -o "$OUT"
+xcrun clang++ -std=c++20 -O1 -Wall -Wextra -Werror -I"$OWT" "$HERE/AudioDeviceMacOptionsTests.cpp" -o "$OUT"
 "$OUT"

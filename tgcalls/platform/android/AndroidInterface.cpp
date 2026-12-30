@@ -271,7 +271,7 @@ static webrtc::JavaVideoTrackSourceInterface *getJavaVideoSource(const webrtc::s
 
 webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> AndroidInterface::makeVideoSource(webrtc::Thread *signalingThread, webrtc::Thread *workerThread) {
     JNIEnv *env = webrtc::AttachCurrentThreadIfNeeded();
-    webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source = webrtc::CreateJavaVideoSource(env, signalingThread, false, false);
+    webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source = webrtc::CreateJavaVideoSource(env, signalingThread, false, false, std::nullopt);
     return webrtc::VideoTrackSourceProxy::Create(signalingThread, workerThread, source);
 }
 

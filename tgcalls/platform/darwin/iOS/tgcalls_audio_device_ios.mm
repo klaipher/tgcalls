@@ -612,7 +612,7 @@ void AudioDeviceIOS::StartPlayoutRecordingIfRequested() {
   const int sampleRate = playout_parameters_.sample_rate();
   const int channels = int(playout_parameters_.channels());
   playout_recorder_owner_ = tgcalls::CallPlayoutRecorder::Create(
-      path.UTF8String, sampleRate, channels, size_t(sampleRate) * size_t(channels) * 10, true);
+      path.fileSystemRepresentation, sampleRate, channels, size_t(sampleRate) * size_t(channels) * 10, true);
   if (playout_recorder_owner_) {
     RTC_LOG(LS_INFO) << "CallPlayoutRecorder: recording playout (" << sampleRate << " Hz, " << channels
                      << " channel(s)) to " << path.UTF8String;

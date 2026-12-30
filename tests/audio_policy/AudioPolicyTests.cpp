@@ -1,7 +1,9 @@
 #include <cstdio>
 
 #include "CallAudioWebRtc.h"
-#include "modules/audio_processing/include/audio_processing.h"
+#include "api/audio/audio_processing.h"
+#include "api/audio/builtin_audio_processing_builder.h"
+#include "api/environment/environment_factory.h"
 
 static int failures = 0;
 
@@ -27,7 +29,7 @@ static void testDigitalMicGain() {
     expect(config.gain_controller2.adaptive_digital.enabled, "adaptive digital enabled");
     expect(!config.gain_controller2.input_volume_controller.enabled, "no analog input volume control, so the system mic slider does not move");
     expect(!config.gain_controller1.enabled, "AGC1 not enabled by the policy");
-    auto apm = webrtc::AudioProcessingBuilder().SetConfig(config).Create();
+    auto apm = webrtc::BuiltinAudioProcessingBuilder(config).Build(webrtc::CreateEnvironment());
     expect(apm != nullptr, "APM builds with the policy config");
     expect(apm && apm->GetConfig().gain_controller2.enabled && apm->GetConfig().gain_controller2.adaptive_digital.enabled, "APM kept AGC2");
 #else

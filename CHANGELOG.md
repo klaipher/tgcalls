@@ -10,12 +10,18 @@ moved under their date when the app repositories pin them.
 - **No deprecated calls left** (2026-12-30), so the apps need no deprecation exception for this tree.
   - Spans for `CopyOnWriteBuffer` and `ArrayView`, `CreateUninitializedWithSize`, `CreateFromRfc4572`,
     `SetFrameTransformer`, the sample buffer layer's renderer, the recorded-audio overload with a capture time.
-  - The video codec factories override the three-argument `QueryCodecSupport`, the one WebRTC's engine asks. Their
-    two-argument overrides were no longer consulted, so their AV1 answers take effect again.
+  - The video codec factories override the three-argument `QueryCodecSupport`, the one WebRTC's engine asks. For the
+    scalability modes our calls ask about, the answers are the same as WebRTC's default ones were.
   - Call log sinks keep `AddLogToStream`/`RemoveLogToStream`/`SetLogToStderr` in `LogSinkImpl.h` under a pragma:
     `LoggingConfig` cannot add or remove a sink after the first log line.
   - Host tests use `test::RunLoop` (`//third-party/webrtc:run_loop`) instead of `AutoThread`.
   - Also: initialiser orders match declarations, an unused function and field are gone, `PROTO_DTLS` is named in a switch.
+  - `tgcalls_audio_device_ios.mm`: the debug build's playout recorder takes a path that cannot be nil.
+  - Checked: syntax check for iOS and macOS in release and debug, and of the Android sources with the NDK. No call was made.
+- **Shell tests compile with every warning as an error** (2026-12-30).
+  - `tests/*/run.sh`: `-Wall -Wextra -Werror`, no switched-off warning except unused parameters where WebRTC interfaces are
+    implemented; WebRTC's headers are system headers. The log sink and audio policy tests compile again with the current
+    WebRTC. Checked: every test here was run and passes.
 - **Bridge headers say which pointers can be nil and how long buffers are** (2026-12-30).
   - `ios/` and `macos/PublicHeaders/TgVoipWebrtc/{BroadcastMediaC,BroadcastAudioCoreC}.h`: `__sized_by`/`__counted_by` and
     noescape, so Swift gets overloads that take spans; the bytes of a part may be nil when empty. Mac `LibYuvBinding.h` is annotated.

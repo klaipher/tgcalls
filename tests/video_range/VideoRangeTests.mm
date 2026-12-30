@@ -40,7 +40,7 @@ static CMSampleBufferRef encode(CVPixelBufferRef pixelBuffer, CMVideoCodecType c
     if (sessionMatrix != NULL) {
         CFRelease(sessionMatrix);
     }
-    VTCompressionSessionEncodeFrameWithOutputHandler(session, pixelBuffer, CMTimeMake(0, 25), kCMTimeInvalid, NULL, NULL, ^(OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sampleBuffer) {
+    VTCompressionSessionEncodeFrameWithOutputHandler(session, pixelBuffer, CMTimeMake(0, 25), kCMTimeInvalid, NULL, NULL, ^(OSStatus status, VTEncodeInfoFlags, CMSampleBufferRef sampleBuffer) {
         if (status == noErr && sampleBuffer != NULL) {
             result = (CMSampleBufferRef)CFRetain(sampleBuffer);
         }
@@ -59,7 +59,7 @@ static int decodedLuma(CMSampleBufferRef sampleBuffer) {
         return -1;
     }
     __block int luma = -1;
-    VTDecompressionSessionDecodeFrameWithOutputHandler(session, sampleBuffer, 0, NULL, ^(OSStatus status, VTDecodeInfoFlags infoFlags, CVImageBufferRef imageBuffer, CMTime presentationTimeStamp, CMTime presentationDuration) {
+    VTDecompressionSessionDecodeFrameWithOutputHandler(session, sampleBuffer, 0, NULL, ^(OSStatus status, VTDecodeInfoFlags, CVImageBufferRef imageBuffer, CMTime, CMTime) {
         if (status == noErr && imageBuffer != NULL) {
             CVPixelBufferLockBaseAddress(imageBuffer, kCVPixelBufferLock_ReadOnly);
             const uint8_t *pixels = (const uint8_t *)CVPixelBufferGetBaseAddress(imageBuffer);

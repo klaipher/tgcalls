@@ -6,7 +6,7 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CLI="$HERE/../../tools/cli"
 OUT="${TMPDIR:-/tmp}/tgcalls-media-impairment-tests"
-xcrun clang++ -std=c++17 -Wall -Werror -mmacosx-version-min=15.0 -I"$CLI" -I"$HERE/../../tgcalls" \
+xcrun clang++ -std=c++17 -Wall -Wextra -Werror -mmacosx-version-min=15.0 -I"$CLI" -I"$HERE/../../tgcalls" \
   "$CLI/media_impairment_test.cpp" "$CLI/media_impairment.cpp" "$CLI/quality_report.cpp" \
   "$HERE/../../tgcalls/third-party/json11.cpp" -o "$OUT"
 "$OUT"

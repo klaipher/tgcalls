@@ -67,9 +67,9 @@ static void debugLogThresholdFollowsBuild() {
     webrtc::LogMessage::LogToDebug(webrtc::LS_INFO);
     tgcalls::configureDebugLogging(webrtc::LS_VERBOSE);
 #ifdef DEBUG
-    expect(webrtc::LogMessage::GetLogToDebug() == webrtc::LS_VERBOSE, "debug builds print the requested severity to the debug log");
+    expect(RTC_LOG_CHECK_LEVEL(LS_VERBOSE), "debug builds print the requested severity to the debug log");
 #else
-    expect(webrtc::LogMessage::GetLogToDebug() == webrtc::LS_NONE, "release builds print nothing to the debug log");
+    expect(!RTC_LOG_CHECK_LEVEL(LS_ERROR), "release builds print nothing to the debug log");
     expect(!RTC_LOG_CHECK_LEVEL(LS_INFO), "release builds skip formatting INFO lines when no sink wants them");
 #endif
 }

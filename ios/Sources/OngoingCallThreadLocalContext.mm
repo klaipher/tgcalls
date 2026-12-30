@@ -2901,7 +2901,7 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
             .outgoingAudioBitrateKbit = outgoingAudioBitrateKbit,
             .dredFixedPacketLossPercent = dredFixedPacketLossPercent,
             .dredReceiveEnabled = dredReceiveEnabled,
-            // Copied once per call: libopus reads the models in place for the call's encoders and decoders.,
+            // Copied once per call: libopus reads the models in place for the call's encoders and decoders.
             .opusDnnWeights = opusDnnWeights.length == 0 ? nullptr : std::make_shared<const std::vector<uint8_t>>(
                 static_cast<const uint8_t *>(opusDnnWeights.bytes),
                 static_cast<const uint8_t *>(opusDnnWeights.bytes) + opusDnnWeights.length),
