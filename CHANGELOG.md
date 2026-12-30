@@ -7,6 +7,9 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **Mac broadcast video: the picture size limit holds for the whole probe** (2026-12-30).
+  - `macos/Sources/BroadcastMedia/BroadcastVideoDecoder.cpp`: the probe sets the limit again before each packet, so a decoder
+    it opens a second time has it too, and takes no streams that appear during the probe.
 - libc++ extensive checks in the signaling, reflector and app-side broadcast sources (`tgcalls/v2/Signaling*`, `ExternalSignalingConnection`, `Reflector*`, `RawTcpSocket`, `ContentNegotiation`, `InstanceV2CompatImpl`, `EncryptedConnection`, `Message`, `GroupJoinPayloadInternal`, `json11` outside WebAssembly, `macos/Sources/BroadcastMedia`), set in each file before its first include, so every platform's build gets them. Release builds of the rest keep what the app sets. Parsing a signaling JSON message: 0.5% more instructions; the reflector port: 8 more checks, no more code.
 - **Host builds keep memory-bug warnings** (2026-12-30).
   - `tools/cli/BUILD`: the targets that said `-w` use the app repository's `MEMORY_WARNINGS`; their sources pass it.

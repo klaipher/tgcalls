@@ -12,6 +12,7 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/hwcontext.h>
+#include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
 }
 
@@ -131,14 +132,44 @@ enum AVPixelFormat chooseFormat(AVCodecContext *context, const enum AVPixelForma
 // Bounds what a part's declared picture size may allocate; FFmpeg's default allows about 2^31 pixels.
 constexpr int64_t kMaxPixels = 4096 * 4096;
 
-// avformat_find_stream_info opens decoders of its own: the limit has to reach them too.
-int findStreamInfo(AVFormatContext *format) {
-    std::vector<AVDictionary *> options(format->nb_streams, nullptr);
-    for (auto &entry : options) {
-        av_dict_set_int(&entry, "max_pixels", kMaxPixels, 0);
+struct ProbeOptions {
+    std::vector<AVDictionary *> streams;
+    AVIOInterruptCB interrupt;
+
+    void setLimit() {
+        for (auto &entry : streams) {
+            av_dict_set_int(&entry, "max_pixels", kMaxPixels, 0);
+        }
     }
-    const int result = avformat_find_stream_info(format, options.empty() ? nullptr : options.data());
-    for (auto &entry : options) {
+};
+
+// The probe calls this before every packet it reads. Opening a decoder takes the limit out of the options, and the probe
+// opens a decoder again when the stream's parameters change (a second sample description in an MP4, a new PMT).
+int probeInterrupt(void *opaque) {
+    ProbeOptions *options = static_cast<ProbeOptions *>(opaque);
+    options->setLimit();
+    return options->interrupt.callback ? options->interrupt.callback(options->interrupt.opaque) : 0;
+}
+
+// avformat_find_stream_info with that limit on the decoders it opens itself.
+// FFmpeg has options only for the streams it is given, so an MPEG-TS gets no new stream during the probe: max_streams
+// refuses it, and skip_changes makes the demuxer pass over its packets (without that the refusal is a read error, which
+// ends the probe before the known streams have their size). NOHEADER is cleared because a probe that has everything and
+// waits for more streams opens decoders with no options.
+int findStreamInfo(AVFormatContext *format) {
+    ProbeOptions options = {std::vector<AVDictionary *>(format->nb_streams, nullptr), format->interrupt_callback};
+    options.setLimit();
+    const int maxStreams = format->max_streams;
+    format->max_streams = (int)format->nb_streams;
+    format->ctx_flags &= ~AVFMTCTX_NOHEADER;
+    format->interrupt_callback = {probeInterrupt, &options};
+    // An option of the MPEG-TS demuxer; the others do not have it.
+    av_opt_set_int(format, "skip_changes", 1, AV_OPT_SEARCH_CHILDREN);
+    const int result = avformat_find_stream_info(format, options.streams.empty() ? nullptr : options.streams.data());
+    av_opt_set_int(format, "skip_changes", 0, AV_OPT_SEARCH_CHILDREN);
+    format->interrupt_callback = options.interrupt;
+    format->max_streams = maxStreams;
+    for (auto &entry : options.streams) {
         av_dict_free(&entry);
     }
     return result;
