@@ -46,7 +46,7 @@ int FormatPriority(const VideoFormat &format, const std::vector<std::string> &pr
 		return result;
 	}();
 
-    for (int i = 0; i < preferredCodecs.size(); i++) {
+    for (int i = 0; i < static_cast<int>(preferredCodecs.size()); i++) {
         for (const auto &name : kSupported) {
             if (absl::EqualsIgnoreCase(format.name, preferredCodecs[i]) && absl::EqualsIgnoreCase(format.name, name)) {
                 return i;
@@ -171,8 +171,8 @@ VideoFormatsMessage ComposeSupportedFormats(
 CommonFormats ComputeCommonFormats(
 		const VideoFormatsMessage &my,
 		VideoFormatsMessage their) {
-	assert(my.encodersCount <= my.formats.size());
-	assert(their.encodersCount <= their.formats.size());
+	assert(static_cast<size_t>(my.encodersCount) <= my.formats.size());
+	assert(static_cast<size_t>(their.encodersCount) <= their.formats.size());
 
 	for (const auto &format : their.formats) {
 		RTC_LOG(LS_INFO) << "Their format: " << format.ToString();

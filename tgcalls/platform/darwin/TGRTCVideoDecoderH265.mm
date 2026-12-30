@@ -126,8 +126,8 @@ static void tg_h265DecompressionOutputCallback(void* decoder,
           requestKeyframeHolder.shouldRequestKeyframe = true;
           [requestKeyframeHolder.lock unlock];
       };
-      NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
 #ifdef WEBRTC_IOS
+      NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
       [center addObserver:self
       selector:@selector(handleApplicationDidBecomeActive:)
           name:UIApplicationWillEnterForegroundNotification

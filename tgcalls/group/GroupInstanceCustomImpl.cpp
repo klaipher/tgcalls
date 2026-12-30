@@ -845,7 +845,7 @@ public:
     }
 
     void add(uint32_t ssrc, webrtc::CopyOnWriteBuffer const &packet) {
-        if (_packets.size() == _limit) {
+        if (_packets.size() == static_cast<size_t>(_limit)) {
             _packets.erase(_packets.begin());
         }
         _packets.push_back(std::make_pair(ssrc, packet));

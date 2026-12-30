@@ -88,6 +88,7 @@ static UIInterfaceOrientation currentInterfaceOrientation() {
         }
     }
     if (selectedScene != nil) {
+        // Which screen is the main one has no other source: a scene only knows its own screen.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
         UIScreen *mainScreen = [UIScreen mainScreen];
@@ -95,18 +96,9 @@ static UIInterfaceOrientation currentInterfaceOrientation() {
         if (selectedScene.screen != mainScreen) {
             return UIInterfaceOrientationUnknown;
         }
-        if (@available(iOS 16.0, *)) {
-            return selectedScene.effectiveGeometry.interfaceOrientation;
-        }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        return selectedScene.interfaceOrientation;
-#pragma clang diagnostic pop
+        return selectedScene.effectiveGeometry.interfaceOrientation;
     }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    return [[UIApplication sharedApplication] statusBarOrientation];
-#pragma clang diagnostic pop
+    return UIInterfaceOrientationUnknown;
 }
 
 }
@@ -291,23 +283,10 @@ static UIInterfaceOrientation currentInterfaceOrientation() {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 + (NSArray<AVCaptureDevice *> *)captureDevices {
-    if (@available(iOS 10.0, *)) {
-        AVCaptureDeviceDiscoverySession *session = [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:@[AVCaptureDeviceTypeBuiltInWideAngleCamera] mediaType:AVMediaTypeVideo position:AVCaptureDevicePositionUnspecified];
-        return session.devices;
-    } else {
-        NSMutableArray<AVCaptureDevice *> *result = [[NSMutableArray alloc] init];
-        for (AVCaptureDevice *device in [AVCaptureDevice devicesWithMediaType:AVMediaTypeVideo]) {
-            if (device.position == AVCaptureDevicePositionFront || device.position == AVCaptureDevicePositionBack) {
-                [result addObject:device];
-            }
-        }
-        return result;
-    }
+    AVCaptureDeviceDiscoverySession *session = [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:@[AVCaptureDeviceTypeBuiltInWideAngleCamera] mediaType:AVMediaTypeVideo position:AVCaptureDevicePositionUnspecified];
+    return session.devices;
 }
-#pragma clang diagnostic pop
 
 + (NSArray<AVCaptureDeviceFormat *> *)supportedFormatsForDevice:(AVCaptureDevice *)device {
   // Support opening the device in any format. We make sure it's converted to a format we
@@ -748,7 +727,7 @@ static UIInterfaceOrientation currentInterfaceOrientation() {
                 CVPixelBufferCreate(NULL, width, height, pixelFormat, NULL, &outputPixelBufferRef);
                 if (outputPixelBufferRef) {
                     int bufferSize = [rtcPixelBuffer bufferSizeForCroppingAndScalingToWidth:width height:height];
-                    if (_croppingBuffer.size() < bufferSize) {
+                    if (_croppingBuffer.size() < static_cast<size_t>(bufferSize)) {
                         _croppingBuffer.resize(bufferSize);
                     }
                     if ([rtcPixelBuffer cropAndScaleTo:outputPixelBufferRef withTempBuffer:_croppingBuffer.data()]) {

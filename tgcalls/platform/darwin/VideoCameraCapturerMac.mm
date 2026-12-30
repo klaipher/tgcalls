@@ -248,11 +248,12 @@ static tgcalls::DarwinVideoTrackSource *getObjCVideoSource(const webrtc::scoped_
 
 + (NSArray<AVCaptureDevice *> *)captureDevices {
     AVCaptureDevice * defaultDevice = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
-    NSMutableArray<AVCaptureDevice *> * devices = [[AVCaptureDevice devicesWithMediaType:AVMediaTypeVideo] mutableCopy];
+    NSArray<AVCaptureDeviceType> *types = @[AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceTypeExternal, AVCaptureDeviceTypeContinuityCamera];
+    NSMutableArray<AVCaptureDevice *> * devices = [[AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:types mediaType:AVMediaTypeVideo position:AVCaptureDevicePositionUnspecified].devices mutableCopy];
 
-    [devices addObjectsFromArray:[AVCaptureDevice devicesWithMediaType:AVMediaTypeMuxed]];
+    [devices addObjectsFromArray:[AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:@[AVCaptureDeviceTypeExternal] mediaType:AVMediaTypeMuxed position:AVCaptureDevicePositionUnspecified].devices];
 
-    if ([devices count] > 0) {
+    if (defaultDevice != nil && [devices count] > 0) {
         [devices insertObject:defaultDevice atIndex:0];
     }
 
@@ -667,7 +668,6 @@ static tgcalls::DarwinVideoTrackSource *getObjCVideoSource(const webrtc::scoped_
     if (![[RTCCVPixelBuffer supportedPixelFormats] containsObject:@(mediaSubType)]) {
         mediaSubType = _preferredOutputPixelFormat;
     }
-    CMVideoDimensions dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription);
 
     if (mediaSubType != _outputPixelFormat) {
         _outputPixelFormat = mediaSubType;
@@ -677,8 +677,6 @@ static tgcalls::DarwinVideoTrackSource *getObjCVideoSource(const webrtc::scoped_
 //        _videoDataOutput.videoSettings =
 //        @{ (NSString *)kCVPixelBufferWidthKey: @(dimensions.width), (NSString *)kCVPixelBufferHeightKey: @(dimensions.height) };
     }
-    AVCaptureConnection *connection = [_videoDataOutput connectionWithMediaType:AVMediaTypeVideo];
-
 }
 
 #pragma mark - Private, called inside capture queue
@@ -710,7 +708,7 @@ static tgcalls::DarwinVideoTrackSource *getObjCVideoSource(const webrtc::scoped_
             int target = 24;
             int closest = -1;
             CMTime result;
-            for (int i = 0; i < format.videoSupportedFrameRateRanges.count; i++) {
+            for (NSUInteger i = 0; i < format.videoSupportedFrameRateRanges.count; i++) {
                 const auto rateRange = format.videoSupportedFrameRateRanges[i];
                 int gap = abs(rateRange.minFrameRate - target);
                 if (gap <= closest || closest == -1) {

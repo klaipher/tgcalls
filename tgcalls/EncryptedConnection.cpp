@@ -453,7 +453,7 @@ bool EncryptedConnection::registerIncomingCounter(uint32_t incomingCounter) {
     const auto positionIndex = (position - list.begin()) - eraseCount;
     list.erase(list.begin(), eraseTill);
 
-    assert(positionIndex >= 0 && positionIndex <= list.size());
+    assert(positionIndex >= 0 && static_cast<size_t>(positionIndex) <= list.size());
     list.insert(list.begin() + positionIndex, incomingCounter);
     return true;
 }
@@ -724,7 +724,7 @@ void EncryptedConnection::appendReceivedMessage(
     if (to) {
         to->additional.push_back(std::move(decrypted));
     } else {
-        to = DecryptedPacket{ std::move(decrypted) };
+        to = DecryptedPacket{ std::move(decrypted), {} };
     }
 }
 
@@ -739,7 +739,7 @@ void EncryptedConnection::appendReceivedRawMessage(
     if (to) {
         to->additional.push_back(std::move(decrypted));
     } else {
-        to = DecryptedRawPacket{ std::move(decrypted) };
+        to = DecryptedRawPacket{ std::move(decrypted), {} };
     }
 }
 

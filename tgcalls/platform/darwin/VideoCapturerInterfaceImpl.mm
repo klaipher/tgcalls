@@ -115,7 +115,7 @@
         }
     //&& [devices[i] hasMediaType:AVMediaTypeVideo]
         NSArray<AVCaptureDevice *> *devices = [VideoCameraCapturer captureDevices];
-        for (int i = 0; i < devices.count; i++) {
+        for (NSUInteger i = 0; i < devices.count; i++) {
             if (devices[i].isConnected && !devices[i].isSuspended ) {
                 if ([deviceId isEqualToString:@""] || [deviceId isEqualToString:devices[i].uniqueID]) {
                     selectedCamera = devices[i];
@@ -124,7 +124,7 @@
             }
         }
         if (selectedCamera == nil) {
-            for (int i = 0; i < devices.count; i++) {
+            for (NSUInteger i = 0; i < devices.count; i++) {
                 if (devices[i].isConnected && !devices[i].isSuspended) {
                     selectedCamera = devices[i];
                     break;

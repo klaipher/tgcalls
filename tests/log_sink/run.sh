@@ -6,7 +6,7 @@ TGCALLS="$HERE/../../tgcalls"
 OWT="${TG_OWT:-$HERE/../../../webrtc}"
 LIB="${TG_OWT_LIB:-$HERE/../../../../core-xprojects/webrtc/build/arm64/libtg_owt.a}"
 OUT="${TMPDIR:-/tmp}/tgcalls-log-sink-tests"
-xcrun clang++ -std=c++20 -O1 -DWEBRTC_MAC -DWEBRTC_POSIX -DNDEBUG ${EXTRA_DEFINES} -Wall -Wextra -Werror -Wno-unused-parameter -Wno-missing-field-initializers \
+xcrun clang++ -std=c++20 -O1 -DWEBRTC_MAC -DWEBRTC_POSIX -DNDEBUG ${EXTRA_DEFINES} -Wall -Wextra -Werror -Wno-unused-parameter \
   -I"$TGCALLS" -isystem "$OWT" -isystem "$OWT/third_party/abseil-cpp" \
   "$HERE/LogSinkImplTests.cpp" "$TGCALLS/LogSinkImpl.cpp" "$LIB" \
   -framework Foundation -framework CoreFoundation -o "$OUT"

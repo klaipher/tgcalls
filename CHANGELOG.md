@@ -15,9 +15,16 @@ moved under their date when the app repositories pin them.
   - Call log sinks keep `AddLogToStream`/`RemoveLogToStream`/`SetLogToStderr` in `LogSinkImpl.h` under a pragma:
     `LoggingConfig` cannot add or remove a sink after the first log line.
   - Host tests use `test::RunLoop` (`//third-party/webrtc:run_loop`) instead of `AutoThread`.
-  - Also: initialiser orders match declarations, an unused function and field are gone, `PROTO_DTLS` is named in a switch.
+  - Mac: cameras are listed with a discovery session of the same device types as before, `kCMIOObjectPropertyElementMain`.
+  - Branches for systems older than iOS 26 and macOS 26 are gone, and with them their pragmas; each pragma that stays says
+    why. A native codec builder without the current build method gives no codec (ours all have it).
   - `tgcalls_audio_device_ios.mm`: the debug build's playout recorder takes a path that cannot be nil.
-  - Checked: syntax check for iOS and macOS in release and debug, and of the Android sources with the NDK. No call was made.
+- **The sources compile with `-Wall -Wextra` and every warning as an error**, except unused parameters (2026-12-30).
+  - Initialiser orders match declarations, counters have the type they are compared with, unused variables, a function and a
+    field are gone, `PROTO_DTLS` is named in a switch. `Package.swift` sets the flags for the Mac.
+  - Mac: the sample buffer view answers `setForceMirrored:`, which its protocol promises (no caller today).
+  - Checked: syntax check for iOS, macOS (release and debug) and, of the Android sources, with the NDK. On a Mac with two
+    cameras the old and the new camera list are equal. No call was made.
 - **Shell tests compile with every warning as an error** (2026-12-30).
   - `tests/*/run.sh`: `-Wall -Wextra -Werror`, no switched-off warning except unused parameters where WebRTC interfaces are
     implemented; WebRTC's headers are system headers. The log sink and audio policy tests compile again with the current

@@ -669,7 +669,7 @@ void CustomSimulcastEncoderAdapter::SetRates(
     // the encoder handling the current simulcast stream.
     RateControlParameters stream_parameters = parameters;
     stream_parameters.bitrate = VideoBitrateAllocation();
-    for (int i = 0; i < kMaxTemporalStreams; ++i) {
+    for (size_t i = 0; i < kMaxTemporalStreams; ++i) {
       if (parameters.bitrate.HasBitrate(stream_idx, i)) {
         stream_parameters.bitrate.SetBitrate(
             0, i, parameters.bitrate.GetBitrate(stream_idx, i));

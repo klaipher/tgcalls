@@ -156,7 +156,7 @@ bool Deserialize(CandidatesListMessage &to, webrtc::ByteBufferReader &reader, bo
 
 void Serialize(webrtc::ByteBufferWriter &to, const VideoFormatsMessage &from, bool singleMessagePacket) {
 	assert(from.formats.size() < std::numeric_limits<uint8_t>::max());
-	assert(from.encodersCount <= from.formats.size());
+	assert(static_cast<size_t>(from.encodersCount) <= from.formats.size());
 
 	to.WriteUInt8(uint8_t(from.formats.size()));
 	for (const auto &format : from.formats) {

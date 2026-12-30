@@ -247,6 +247,7 @@ static std::atomic<bool> gRTCAudioSessionLegacyDeactivationEnabled{false};
   }
 }
 
+// The lock is taken in one method and released in another; the analysis checks one function at a time.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wthread-safety-analysis"
 

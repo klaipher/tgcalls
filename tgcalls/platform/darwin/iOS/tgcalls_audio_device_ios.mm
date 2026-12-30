@@ -539,7 +539,7 @@ OSStatus AudioDeviceIOS::OnGetPlayoutData(AudioUnitRenderActionFlags* flags,
           
           while (destinationOffset < destinationMax) {
               while (toneOffset < samples.size() && destinationOffset < destinationMax) {
-                  for (int i = 0; i < audio_buffer->mNumberChannels; i++) {
+                  for (UInt32 i = 0; i < audio_buffer->mNumberChannels; i++) {
                       int32_t current = mixDestination[destinationOffset];
                       current = current + samples[toneOffset];
                       if (current > INT16_MAX) {

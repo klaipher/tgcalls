@@ -107,10 +107,7 @@ std::unique_ptr<VideoDecoder> CustomObjCVideoDecoderFactory::Create(
         if ([builder respondsToSelector:@selector(buildWithEnvironment:format:)]) {
           return [builder buildWithEnvironment:env format:format];
         }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        return [builder build:env];
-#pragma clang diagnostic pop
+        return nullptr;
       } else {
         return std::unique_ptr<ObjCVideoDecoder>(new ObjCVideoDecoder(decoder));
       }

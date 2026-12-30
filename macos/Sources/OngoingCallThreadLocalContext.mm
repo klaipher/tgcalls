@@ -290,6 +290,10 @@ static const char * _Nonnull utf8(NSString * _Nullable string) {
     }
 }
 
+// Nothing asks for it on the Mac, and the Metal view only stores it.
+- (void)setForceMirrored:(__unused bool)forceMirrored {
+}
+
 - (void)setOnIsMirroredUpdated:(void (^ _Nullable)(bool))onIsMirroredUpdated {
     if (onIsMirroredUpdated) {
         [self internalSetOnIsMirroredUpdated:^(bool value) {
@@ -1030,8 +1034,8 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
             .enableNS = true,
             .enableAGC = true,
             .enableCallUpgrade = false,
-            .logPath = std::string(logPath.length == 0 ? "" : utf8(logPath)),
-            .statsLogPath = std::string(statsLogPath.length == 0 ? "" : utf8(statsLogPath)),
+            .logPath = { std::string(logPath.length == 0 ? "" : utf8(logPath)) },
+            .statsLogPath = { std::string(statsLogPath.length == 0 ? "" : utf8(statsLogPath)) },
             .maxApiLayer = [OngoingCallThreadLocalContextWebrtc maxLayer],
             .enableHighBitrateVideo = true,
             .preferredVideoCodecs = preferredVideoCodecs,
@@ -1092,6 +1096,25 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
                     }
                 }];
             },
+            .remoteBatteryLevelIsLowUpdated = [weakSelf, queue](bool isLow) {
+                [queue dispatch:^{
+                    __strong OngoingCallThreadLocalContextWebrtc *strongSelf = weakSelf;
+                    if (strongSelf) {
+                        OngoingCallRemoteBatteryLevelWebrtc remoteBatteryLevel;
+                        if (isLow) {
+                            remoteBatteryLevel = OngoingCallRemoteBatteryLevelLow;
+                        } else {
+                            remoteBatteryLevel = OngoingCallRemoteBatteryLevelNormal;
+                        }
+                        if (strongSelf->_remoteBatteryLevel != remoteBatteryLevel) {
+                            strongSelf->_remoteBatteryLevel = remoteBatteryLevel;
+                            if (strongSelf->_stateChanged) {
+                                strongSelf->_stateChanged(strongSelf->_state, strongSelf->_videoState, strongSelf->_remoteVideoState, strongSelf->_remoteAudioState, strongSelf->_remoteBatteryLevel, strongSelf->_remotePreferredAspectRatio);
+                            }
+                        }
+                    }
+                }];
+            },
             .remoteMediaStateUpdated = [weakSelf, queue](tgcalls::AudioState audioState, tgcalls::VideoState videoState) {
                 [queue dispatch:^{
                     __strong OngoingCallThreadLocalContextWebrtc *strongSelf = weakSelf;
@@ -1133,25 +1156,6 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
                     }
                 }];
             },
-            .remoteBatteryLevelIsLowUpdated = [weakSelf, queue](bool isLow) {
-                [queue dispatch:^{
-                    __strong OngoingCallThreadLocalContextWebrtc *strongSelf = weakSelf;
-                    if (strongSelf) {
-                        OngoingCallRemoteBatteryLevelWebrtc remoteBatteryLevel;
-                        if (isLow) {
-                            remoteBatteryLevel = OngoingCallRemoteBatteryLevelLow;
-                        } else {
-                            remoteBatteryLevel = OngoingCallRemoteBatteryLevelNormal;
-                        }
-                        if (strongSelf->_remoteBatteryLevel != remoteBatteryLevel) {
-                            strongSelf->_remoteBatteryLevel = remoteBatteryLevel;
-                            if (strongSelf->_stateChanged) {
-                                strongSelf->_stateChanged(strongSelf->_state, strongSelf->_videoState, strongSelf->_remoteVideoState, strongSelf->_remoteAudioState, strongSelf->_remoteBatteryLevel, strongSelf->_remotePreferredAspectRatio);
-                            }
-                        }
-                    }
-                }];
-            },
             .remotePrefferedAspectRatioUpdated = [weakSelf, queue](float value) {
                 [queue dispatch:^{
                     __strong OngoingCallThreadLocalContextWebrtc *strongSelf = weakSelf;
@@ -1172,8 +1176,6 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
                     }
                 }];
             },
-            .initialInputDeviceId = utf8(inputDeviceId),
-            .initialOutputDeviceId = utf8(outputDeviceId),
             // M159 wraps an existing module (the overload taking an audio layer and a task queue factory is gone):
             // the platform's own, made in an environment that borrows the instance's task queue factory. Null (no
             // platform module in the build) falls back to the instance's default.
@@ -1184,6 +1186,8 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
                 }
                 return webrtc::CreateAudioDeviceWithDataObserver(platformModule, std::make_unique<PrivateCallCaptionAudioObserver>(tap, slot, muted));
             },
+            .initialInputDeviceId = utf8(inputDeviceId),
+            .initialOutputDeviceId = utf8(outputDeviceId),
             .opusDnnWeights = opusDnnWeights.length == 0 ? nullptr : std::make_shared<const std::vector<uint8_t>>(
                 static_cast<const uint8_t *>(opusDnnWeights.bytes),
                 static_cast<const uint8_t *>(opusDnnWeights.bytes) + opusDnnWeights.length)
@@ -1801,6 +1805,13 @@ if (spatialLayout != nil) {
             },
             .initialInputDeviceId = utf8(inputDeviceId),
             .initialOutputDeviceId = utf8(outputDeviceId),
+            .createAudioDeviceModule = _videoContentType == tgcalls::VideoContentType::Screencast ? std::function<webrtc::scoped_refptr<webrtc::AudioDeviceModule>(webrtc::TaskQueueFactory *)>() : [useReferenceImpl, core = BroadcastAudioCoreShared(_broadcastAudioCore), tap = _captionAudioTap, disableAudioInput](webrtc::TaskQueueFactory *taskQueueFactory) -> webrtc::scoped_refptr<webrtc::AudioDeviceModule> {
+                auto platformModule = webrtc::CreateAudioDeviceModule(webrtc::CreateEnvironment(taskQueueFactory), webrtc::AudioDeviceModule::kPlatformDefaultAudio);
+                if (!platformModule || !useReferenceImpl) {
+                    return platformModule;
+                }
+                return webrtc::CreateAudioDeviceWithDataObserver(platformModule, std::make_unique<GroupCallFrameObserver>(core, tap, disableAudioInput));
+            },
             .videoCapture = [_videoCapturer getInterface],
             .outgoingAudioBitrateKbit = outgoingAudioBitrateKbit,
             .dredFixedPacketLossPercent = dredFixedPacketLossPercent,
@@ -1812,8 +1823,8 @@ if (spatialLayout != nil) {
             .disableAudioInput = disableAudioInput,
             .ios_enableSystemMute = false,
             .videoContentType = _videoContentType,
-            .videoCodecPreferences = videoCodecPreferences,
             .initialEnableNoiseSuppression = enableNoiseSuppression,
+            .videoCodecPreferences = videoCodecPreferences,
             .requestMediaChannelDescriptions = [requestMediaChannelDescriptions](std::vector<uint32_t> const &ssrcs, std::function<void(std::vector<tgcalls::MediaChannelDescription> &&)> completion) -> std::shared_ptr<tgcalls::RequestMediaChannelDescriptionTask> {
                 NSMutableArray<NSNumber *> *mappedSsrcs = [[NSMutableArray alloc] init];
                 for (auto ssrc : ssrcs) {
@@ -1848,13 +1859,6 @@ if (spatialLayout != nil) {
                 return std::make_shared<RequestMediaChannelDescriptionTaskImpl>(task);
             },
             .minOutgoingVideoBitrateKbit = minOutgoingVideoBitrateKbit,
-            .createAudioDeviceModule = _videoContentType == tgcalls::VideoContentType::Screencast ? std::function<webrtc::scoped_refptr<webrtc::AudioDeviceModule>(webrtc::TaskQueueFactory *)>() : [useReferenceImpl, core = BroadcastAudioCoreShared(_broadcastAudioCore), tap = _captionAudioTap, disableAudioInput](webrtc::TaskQueueFactory *taskQueueFactory) -> webrtc::scoped_refptr<webrtc::AudioDeviceModule> {
-                auto platformModule = webrtc::CreateAudioDeviceModule(webrtc::CreateEnvironment(taskQueueFactory), webrtc::AudioDeviceModule::kPlatformDefaultAudio);
-                if (!platformModule || !useReferenceImpl) {
-                    return platformModule;
-                }
-                return webrtc::CreateAudioDeviceWithDataObserver(platformModule, std::make_unique<GroupCallFrameObserver>(core, tap, disableAudioInput));
-            },
 //            .createAudioDeviceModule = [weakSelf, queue, disableAudioInput, enableSystemMute, audioDeviceModule, onMutedSpeechActivityDetected = _onMutedSpeechActivityDetected](webrtc::TaskQueueFactory *taskQueueFactory) -> webrtc::scoped_refptr<webrtc::AudioDeviceModule> {
 //                if (audioDeviceModule) {
 //                    return audioDeviceModule->getSyncAssumingSameThread()->audioDeviceModule();

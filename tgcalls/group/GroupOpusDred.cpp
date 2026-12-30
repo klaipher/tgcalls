@@ -118,7 +118,7 @@ private:
     const GroupOpusDnnWeights _weights;
     const int _dredFixedPacketLossPercent;
     const bool _dredAdaptive;
-    const bool _dredOnDemand;
+    [[maybe_unused]] const bool _dredOnDemand;  // Read only with TGCALLS_ENABLE_OPUS_DRED.
     const webrtc::scoped_refptr<webrtc::AudioEncoderFactory> _inner;
 };
 

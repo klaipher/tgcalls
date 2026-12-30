@@ -100,7 +100,7 @@ static tgcalls::DarwinVideoTrackSource *getObjCVideoSource(const webrtc::scoped_
         CVPixelBufferCreate(NULL, width, height, pixelFormat, NULL, &outputPixelBufferRef);
         if (outputPixelBufferRef) {
             int bufferSize = [rtcPixelBuffer bufferSizeForCroppingAndScalingToWidth:width height:height];
-            if (croppingBuffer.size() < bufferSize) {
+            if (croppingBuffer.size() < static_cast<size_t>(bufferSize)) {
                 croppingBuffer.resize(bufferSize);
             }
             if ([rtcPixelBuffer cropAndScaleTo:outputPixelBufferRef withTempBuffer:croppingBuffer.data()]) {

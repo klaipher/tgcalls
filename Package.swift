@@ -133,3 +133,10 @@ let package = Package(
     ],
     cxxLanguageStandard: .cxx20
 )
+
+// Every warning is an error, except parameters that interface implementations and callbacks do not need.
+let warningsAreErrors = ["-Wall", "-Wextra", "-Werror=all", "-Werror=extra", "-Werror=deprecated-declarations", "-Wno-unused-parameter"]
+for target in package.targets where target.name == "TgVoipWebrtc" {
+    target.cSettings = (target.cSettings ?? []) + [.unsafeFlags(warningsAreErrors)]
+    target.cxxSettings = (target.cxxSettings ?? []) + [.unsafeFlags(warningsAreErrors)]
+}

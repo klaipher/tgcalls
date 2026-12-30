@@ -9,18 +9,7 @@ void TGRTCTagLimitedRangeBT601(CVPixelBufferRef pixelBuffer) {
 }
 
 CFStringRef TGRTCCopyFrameYCbCrMatrix(CVPixelBufferRef pixelBuffer) {
-    CFTypeRef matrix = NULL;
-    if (@available(macOS 12.0, *)) {
-        matrix = CVBufferCopyAttachment(pixelBuffer, kCVImageBufferYCbCrMatrixKey, NULL);
-    } else {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        matrix = CVBufferGetAttachment(pixelBuffer, kCVImageBufferYCbCrMatrixKey, NULL);
-#pragma clang diagnostic pop
-        if (matrix != NULL) {
-            CFRetain(matrix);
-        }
-    }
+    CFTypeRef matrix = CVBufferCopyAttachment(pixelBuffer, kCVImageBufferYCbCrMatrixKey, NULL);
     if (matrix == NULL) {
         return NULL;
     }

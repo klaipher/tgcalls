@@ -256,7 +256,8 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Where: `tgcalls/third-party/json11.cpp`, `tgcalls/v2/{Signaling,RawTcpSocket,ReflectorPort}.cpp`, `tgcalls/v2wasm/CallCoreHost.cpp`, `tgcalls/utils/gzip.cpp`, `macos/Sources/Broadcast{Media,Audio}/`, `{ios,macos}/Sources/OngoingCallThreadLocalContext.mm`.
 - Upstream: no. Sync: keep ours when one of these files is taken from upstream.
 
-### Current WebRTC interfaces (2026-12-30)
-- What: no deprecated call in the compiled sources; codec factories override `QueryCodecSupport` with the resolution.
-- Why: Nanogram builds this tree with deprecations as errors.
+### Current WebRTC interfaces, every warning an error (2026-12-30)
+- What: no deprecated call in the compiled sources; codec factories override `QueryCodecSupport` with the resolution; no
+  code for systems older than iOS 26 and macOS 26; `-Wall -Wextra` with every warning an error except unused parameters.
+- Why: Nanogram builds this tree with warnings and deprecations as errors.
 - Upstream: upstream moves the same calls over time; take its side on conflict, keep `LogSinkImpl.h`'s helpers.

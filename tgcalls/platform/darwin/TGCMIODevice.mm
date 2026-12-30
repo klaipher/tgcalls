@@ -40,7 +40,7 @@ OSStatus GetPropertyData(CMIOObjectID objID, int32_t sel, CMIOObjectPropertyScop
                          UInt32 qualifierDataSize, const void* qualifierData, UInt32 dataSize,
                          UInt32& dataUsed, void* data) {
     CMIOObjectPropertyAddress addr={ (CMIOObjectPropertySelector)sel, scope,
-                                     kCMIOObjectPropertyElementMaster };
+                                     kCMIOObjectPropertyElementMain };
     return CMIOObjectGetPropertyData(objID, &addr, qualifierDataSize, qualifierData,
                                      dataSize, &dataUsed, data);
 }
@@ -54,7 +54,7 @@ OSStatus GetPropertyData(CMIOObjectID objID, int32_t selector, UInt32 qualifierD
 OSStatus GetPropertyDataSize(CMIOObjectID objID, int32_t sel,
                              CMIOObjectPropertyScope scope, uint32_t& size) {
     CMIOObjectPropertyAddress addr={ (CMIOObjectPropertySelector)sel, scope,
-                                     kCMIOObjectPropertyElementMaster };
+                                     kCMIOObjectPropertyElementMain };
     return CMIOObjectGetPropertyDataSize(objID, &addr, 0, 0, &size);
 }
  
@@ -123,10 +123,6 @@ OSStatus GetInputStreams(CMIODeviceID devID, uint32_t&
     if(0 != err)
         return err;
     ioNumberStreams = size / sizeof(CMIOStreamID);
-    CMIOStreamID* firstItem = &(streamList[0]);
-    CMIOStreamID* lastItem = firstItem + ioNumberStreams;
-    
-    //std::sort(firstItem, lastItem);
     return 0;
 }
 

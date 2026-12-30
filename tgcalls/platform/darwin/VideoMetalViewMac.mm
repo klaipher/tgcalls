@@ -332,11 +332,6 @@ private:
 }
 
 
--(void)dealloc {
-    int bp = 0;
-    bp += 1;
-}
-
 #pragma mark -
 
 - (void)setRotationOverride:(NSValue *)rotationOverride {

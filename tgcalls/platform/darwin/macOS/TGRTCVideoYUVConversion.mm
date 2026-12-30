@@ -49,18 +49,7 @@ TGRTCYUVConversion TGRTCYUVConversionForPixelBuffer(CVPixelBufferRef pixelBuffer
             break;
     }
     TGRTCYCbCrMatrix matrix = TGRTCYCbCrMatrixBT601;
-    CFTypeRef tag = NULL;
-    if (@available(macOS 12.0, *)) {
-        tag = CVBufferCopyAttachment(pixelBuffer, kCVImageBufferYCbCrMatrixKey, NULL);
-    } else {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        tag = CVBufferGetAttachment(pixelBuffer, kCVImageBufferYCbCrMatrixKey, NULL);
-        if (tag != NULL) {
-            CFRetain(tag);
-        }
-#pragma clang diagnostic pop
-    }
+    CFTypeRef tag = CVBufferCopyAttachment(pixelBuffer, kCVImageBufferYCbCrMatrixKey, NULL);
     if (tag != NULL) {
         if (CFGetTypeID(tag) == CFStringGetTypeID()) {
             if (CFEqual(tag, kCVImageBufferYCbCrMatrix_ITU_R_709_2)) {

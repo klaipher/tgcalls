@@ -57,7 +57,7 @@ void LogSinkImpl::OnLogMessage(const std::string &message) {
 	full /= 10;
 	int32_t milliseconds = (long)(full % 1000000UL) / 1000;
 #else
-	timeval curTime = { 0 };
+	timeval curTime = {};
 	localtime_r(&rawTime, &timeinfo);
 	gettimeofday(&curTime, nullptr);
 	int32_t milliseconds = curTime.tv_usec / 1000;
