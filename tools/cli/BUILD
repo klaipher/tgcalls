@@ -34,6 +34,10 @@ TGCALLS_CLI_COPTS = [
 ] + vendored_warnings([
     # Interface implementations take parameters they do not need.
     "unused-parameter",
+    # WebRTC's headers: accessors return references to members their thread-safety annotations guard, and nullability is
+    # on some pointers only.
+    "thread-safety-reference-return",
+    "nullability-completeness",
 ]) + select({
     "@platforms//os:linux": ["-DWEBRTC_LINUX", "-DWEBRTC_POSIX"],
     "//conditions:default": ["-DWEBRTC_MAC", "-DWEBRTC_POSIX"],
@@ -152,6 +156,8 @@ cc_binary(
         "-std=c++20",
     ] + vendored_warnings([
         "unused-parameter",
+        "thread-safety-reference-return",
+        "nullability-completeness",
     ]) + select({
         "@platforms//os:linux": ["-DWEBRTC_LINUX", "-DWEBRTC_POSIX"],
         "//conditions:default": ["-DWEBRTC_MAC", "-DWEBRTC_POSIX"],
