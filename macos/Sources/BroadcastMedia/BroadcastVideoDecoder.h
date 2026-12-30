@@ -12,6 +12,9 @@
 #include <string>
 #include <vector>
 
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
+
 namespace broadcast_media {
 
 // One decoded frame of a video part. Hardware frames carry a pixel buffer (retained by the frame); software frames
@@ -97,5 +100,7 @@ private:
 };
 
 } // namespace broadcast_media
+
+#pragma clang diagnostic pop
 
 #endif

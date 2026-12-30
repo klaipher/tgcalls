@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <functional>
 
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
+
 namespace broadcast_audio {
 
 // Monotonic microseconds.
@@ -14,5 +17,7 @@ using Clock = std::function<int64_t()>;
 int64_t defaultClockMicroseconds();
 
 } // namespace broadcast_audio
+
+#pragma clang diagnostic pop
 
 #endif

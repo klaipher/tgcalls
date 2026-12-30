@@ -2,6 +2,7 @@
 
 #include "BroadcastAudioLevels.h"
 #include "BroadcastSpscQueue.h"
+#include "BroadcastSpan.h"
 
 #include "api/audio/audio_frame.h"
 #include "api/audio/audio_view.h"
@@ -16,6 +17,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <span>
+
+// Unchecked pointer and length use does not build here (BroadcastSpan.h turns a C pair into a span).
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
 
 namespace broadcast_audio {
 
@@ -138,7 +142,8 @@ public:
             return false;
         }
         renderMono(_clock());
-        writeOutput(samples, frames, channels, sampleRate);
+        // The device's buffer: `frames` × `channels` samples, by render's contract.
+        writeOutput(spanOf(samples, frames * channels), frames, channels, sampleRate);
         return true;
     }
 
@@ -173,7 +178,7 @@ private:
                 break;
             case Command::Type::play:
                 if (_playCount == kPlayCapacity) {
-                    std::copy(_plays.begin() + 1, _plays.end(), _plays.begin());
+                    std::ranges::copy(std::span(_plays).subspan(1), _plays.begin());
                     _playCount--;
                 }
                 _plays[_playCount++] = Play{command.timestampMs, command.startUs, command.offsetMs, hostSamples(command.startUs)};
@@ -334,7 +339,7 @@ private:
         for (size_t i = 0; i < _blockSsrcCount; i++) {
             BlockSsrc const &entry = _blockSsrcs[i];
             // Levels on the block as decoded, before gain; a full queue drops the record.
-            const auto value = _levels.update(entry.ssrc, entry.samples.data());
+            const auto value = _levels.update(entry.ssrc, entry.samples);
             Level record;
             record.ssrc = entry.ssrc;
             record.level = value.first;
@@ -344,7 +349,7 @@ private:
                 Core::CaptionAudioBlock block;
                 block.generation = captionGeneration;
                 block.ssrc = entry.ssrc;
-                std::memcpy(block.samples, entry.samples.data(), sizeof(block.samples));
+                std::ranges::copy(entry.samples, std::span(block.samples).begin());
                 _captionAudio.push(block);
             }
 
@@ -355,12 +360,13 @@ private:
             }
             _mixList.push_back(&frame);
         }
-        _combiner.Combine(std::span<webrtc::AudioFrame *const>(_mixList.data(), _mixList.size()), 1, (int)Core::kSampleRate, _mixList.size(), &_mixed);
-        std::memcpy(_mono.data(), _mixed.data(), sizeof(_mono));
+        _combiner.Combine(std::span<webrtc::AudioFrame *const>(_mixList), 1, (int)Core::kSampleRate, _mixList.size(), &_mixed);
+        // The frame's buffer holds kMaxDataSizeSamples, more than a block.
+        std::ranges::copy(spanOf(_mixed.data(), _mono.size()), _mono.begin());
     }
 
-    void writeOutput(int16_t *samples, size_t frames, size_t channels, uint32_t sampleRate) {
-        int16_t *interleaved = sampleRate == Core::kSampleRate ? samples : _interleaved.data();
+    void writeOutput(std::span<int16_t> samples, size_t frames, size_t channels, uint32_t sampleRate) {
+        const std::span<int16_t> interleaved = sampleRate == Core::kSampleRate ? samples : std::span<int16_t>(_interleaved);
         for (size_t i = 0; i < Core::kBlockSamples; i++) {
             for (size_t channel = 0; channel < channels; channel++) {
                 interleaved[i * channels + channel] = _mono[i];
@@ -371,10 +377,10 @@ private:
         }
         // The resampler takes exactly 10 ms on each side.
         if (frames * 100 != sampleRate) {
-            std::memset(samples, 0, frames * channels * sizeof(int16_t));
+            std::ranges::fill(samples, 0);
             return;
         }
-        _resampler.Resample(webrtc::InterleavedView<const int16_t>(_interleaved.data(), Core::kBlockSamples, channels), webrtc::InterleavedView<int16_t>(samples, frames, channels));
+        _resampler.Resample(webrtc::InterleavedView<const int16_t>(_interleaved.data(), Core::kBlockSamples, channels), webrtc::InterleavedView<int16_t>(samples.data(), frames, channels));
     }
 
     Clock const &_clock;
@@ -420,11 +426,12 @@ void Core::collect() {
     }
 }
 
-bool Core::enqueueSegment(int64_t timestampMs, const ChannelSamples *channels, size_t channelCount) {
+bool Core::enqueueSegment(int64_t timestampMs, std::span<const ChannelSamples> channels) {
     collect();
     if (_segmentsInFlight >= kSegmentCapacity) {
         return false;
     }
+    size_t channelCount = channels.size();
     if (channelCount > kMaxChannelsPerSegment) {
         RTC_LOG(LS_WARNING) << "broadcast audio: segment " << timestampMs << " has " << channelCount << " entries, keeping " << kMaxChannelsPerSegment;
         channelCount = kMaxChannelsPerSegment;
@@ -437,9 +444,9 @@ bool Core::enqueueSegment(int64_t timestampMs, const ChannelSamples *channels, s
         segment->gains[i] = volume(channels[i].ssrc);
         const size_t start = std::min(channels[i].startSample, kMaxSegmentSamples);
         segment->starts[i] = start;
-        const size_t count = std::min(channels[i].count, kMaxSegmentSamples - start);
-        if (channels[i].samples && count > 0) {
-            segment->samples[i].assign(channels[i].samples, channels[i].samples + count);
+        const auto samples = channels[i].samples.first(std::min(channels[i].samples.size(), kMaxSegmentSamples - start));
+        if (!samples.empty()) {
+            segment->samples[i].assign(samples.begin(), samples.end());
         }
     }
     Command command;

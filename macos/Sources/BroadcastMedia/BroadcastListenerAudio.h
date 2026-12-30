@@ -10,6 +10,9 @@
 #include <string>
 #include <vector>
 
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
+
 namespace broadcast_audio {
 class Core;
 }
@@ -54,5 +57,7 @@ std::optional<DecodedListenerAudio> decodeListenerAudio(std::span<const uint8_t>
 bool enqueueListenerAudio(broadcast_audio::Core &core, int64_t timestampMs, DecodedListenerAudio const &audio);
 
 } // namespace broadcast_media
+
+#pragma clang diagnostic pop
 
 #endif

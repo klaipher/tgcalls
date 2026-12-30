@@ -1,4 +1,5 @@
 #include "BroadcastAudioLevels.h"
+#include "BroadcastSpan.h"
 
 #include "api/audio/audio_view.h"
 #include "modules/audio_processing/agc2/cpu_features.h"
@@ -7,7 +8,11 @@
 #include "modules/audio_processing/include/audio_processing.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+
+// Unchecked pointer and length use does not build here (BroadcastSpan.h turns a C pair into a span).
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
 
 namespace broadcast_audio {
 
@@ -32,7 +37,7 @@ public:
     }
 
 private:
-    float _history[kVadResultHistoryLength] = {};
+    std::array<float, kVadResultHistoryLength> _history{};
 };
 
 // The engine's CombinedVad: webrtc's detector, skipped (counted as 0) for a block whose peak is ≤ 0.01.
@@ -72,9 +77,9 @@ public:
             _sampleCount = 0;
             _currentValue = _vad.update(buffer);
         }
-        const float *samples = buffer->channels()[0];
-        for (size_t i = 0; i < buffer->num_frames(); i++) {
-            const float sample = std::fabs(samples[i]);
+        // The buffer's first channel: num_frames() samples.
+        for (const float value : spanOf<const float>(spanOf(buffer->channels(), buffer->num_channels())[0], buffer->num_frames())) {
+            const float sample = std::fabs(value);
             if (_peak < sample) {
                 _peak = sample;
             }
@@ -106,7 +111,7 @@ public:
     _config(48000, 1) {
     }
 
-    std::pair<float, bool> update(uint32_t ssrc, const int16_t *samples) {
+    std::pair<float, bool> update(uint32_t ssrc, std::span<const int16_t, 480> samples) {
         _clock++;
         size_t index = Levels::kSlots;
         size_t leastRecent = 0;
@@ -129,17 +134,18 @@ public:
         _used[index] = true;
         _ssrcs[index] = ssrc;
         _lastUse[index] = _clock;
-        _buffer.CopyFrom(samples, _config);
+        // CopyFrom reads one 10 ms block of _config's format: 480 samples, the span's extent.
+        _buffer.CopyFrom(samples.data(), _config);
         return _vads[index].update(&_buffer);
     }
 
 private:
     webrtc::AudioBuffer _buffer;
     webrtc::StreamConfig _config;
-    SparseVad _vads[Levels::kSlots];
-    uint32_t _ssrcs[Levels::kSlots] = {};
-    uint64_t _lastUse[Levels::kSlots] = {};
-    bool _used[Levels::kSlots] = {};
+    std::array<SparseVad, Levels::kSlots> _vads;
+    std::array<uint32_t, Levels::kSlots> _ssrcs{};
+    std::array<uint64_t, Levels::kSlots> _lastUse{};
+    std::array<bool, Levels::kSlots> _used{};
     uint64_t _clock = 0;
 };
 
@@ -149,7 +155,7 @@ _slots(std::make_unique<LevelSlots>()) {
 
 Levels::~Levels() = default;
 
-std::pair<float, bool> Levels::update(uint32_t ssrc, const int16_t *samples) {
+std::pair<float, bool> Levels::update(uint32_t ssrc, std::span<const int16_t, 480> samples) {
     return _slots->update(ssrc, samples);
 }
 

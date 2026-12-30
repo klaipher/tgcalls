@@ -6,6 +6,9 @@
 #include <span>
 #include <vector>
 
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
+
 struct AVIOContext;
 
 namespace broadcast_media {
@@ -33,5 +36,7 @@ private:
 };
 
 } // namespace broadcast_media
+
+#pragma clang diagnostic pop
 
 #endif

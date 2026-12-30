@@ -3,6 +3,7 @@
 #define _LIBCPP_HARDENING_MODE _LIBCPP_HARDENING_MODE_EXTENSIVE
 
 #include "BroadcastMediaIO.h"
+#include "BroadcastSpan.h"
 
 extern "C" {
 #include <libavformat/avio.h>
@@ -13,6 +14,9 @@ extern "C" {
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+
+// Unchecked pointer and length use does not build here (BroadcastSpan.h turns a C pair into a span).
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
 
 namespace broadcast_media {
 
@@ -52,7 +56,8 @@ int MemoryIO::read(void *opaque, uint8_t *buffer, int size) {
         return AVERROR_EOF;
     }
     const size_t count = std::min((size_t)size, io->_data.size() - io->_position);
-    std::memcpy(buffer, io->_data.data() + io->_position, count);
+    // FFmpeg's buffer holds `size` bytes.
+    std::ranges::copy(std::span(io->_data).subspan(io->_position, count), broadcast_audio::spanOf(buffer, (size_t)size).begin());
     io->_position += count;
     return (int)count;
 }

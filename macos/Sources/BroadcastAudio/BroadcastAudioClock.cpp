@@ -3,6 +3,9 @@
 #include <chrono>
 #include <ctime>
 
+// Unchecked pointer and length use does not build here (BroadcastSpan.h turns a C pair into a span).
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
+
 namespace broadcast_audio {
 
 int64_t defaultClockMicroseconds() {

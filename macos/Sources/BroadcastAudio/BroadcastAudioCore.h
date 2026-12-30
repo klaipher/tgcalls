@@ -6,17 +6,20 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <vector>
+
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
 
 namespace broadcast_audio {
 
 // One entry of a segment: 48 kHz mono signed 16-bit PCM of one ssrc, the segment's samples [startSample, startSample +
-// count), clipped at 48 000. Several entries may share an ssrc (a speaker mapped, unmapped and mapped again).
+// samples.size()), clipped at 48 000. Several entries may share an ssrc (a speaker mapped, unmapped and mapped again).
 struct ChannelSamples {
     uint32_t ssrc = 0;
-    const int16_t *samples = nullptr;
-    size_t count = 0;
+    std::span<const int16_t> samples;
     size_t startSample = 0;
 };
 
@@ -68,7 +71,7 @@ public:
 
     // Control thread. Copies the samples; false when kSegmentCapacity segments are already in flight. Channels beyond
     // kMaxChannelsPerSegment are dropped.
-    bool enqueueSegment(int64_t timestampMs, const ChannelSamples *channels, size_t channelCount);
+    bool enqueueSegment(int64_t timestampMs, std::span<const ChannelSamples> channels);
     // Control thread: the playhead enters the segment at `startUs` on the core's clock, `offsetMs` into it. False when
     // the command queue has only its last slot left, which is kept for a reset.
     bool play(int64_t timestampMs, int64_t startUs, int32_t offsetMs);
@@ -99,5 +102,7 @@ private:
 };
 
 } // namespace broadcast_audio
+
+#pragma clang diagnostic pop
 
 #endif

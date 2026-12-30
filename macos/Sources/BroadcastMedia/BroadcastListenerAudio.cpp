@@ -6,6 +6,7 @@
 
 #include "BroadcastAudioCore.h"
 #include "BroadcastMediaIO.h"
+#include "BroadcastSpan.h"
 
 #include "rtc_base/base64.h"
 
@@ -18,12 +19,16 @@ extern "C" {
 #include <opus/opus_multistream.h>
 
 #include <algorithm>
+#include <array>
 #include <bitset>
 #include <climits>
 #include <cstdint>
 #include <iterator>
 #include <optional>
 #include <sstream>
+
+// Unchecked pointer and length use does not build here (BroadcastSpan.h turns a C pair into a span).
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
 
 // A port of the engine's AudioStreamingPart, AudioStreamingPartInternal and AudioStreamingPartPersistentDecoder
 // (their test-only copy: Tests/EngineReference/), keeping their decisions so the output matches the engine's sample for sample. The
@@ -46,7 +51,7 @@ constexpr int kMaxFrames = kMaxSamples / kFrameSamples;
 constexpr int kOpusHeadSize = 19;
 constexpr int kMaxPacketSamples = 960 * 6;
 // libavcodec/vorbis_data.c ff_vorbis_channel_layout_offsets, by which the libopus wrapper reorders 3 to 8 channels.
-constexpr uint8_t kVorbisChannelLayoutOffsets[kMaxChannels][kMaxChannels] = {
+constexpr std::array<std::array<uint8_t, kMaxChannels>, kMaxChannels> kVorbisChannelLayoutOffsets = {{
     { 0 },
     { 0, 1 },
     { 0, 2, 1 },
@@ -55,7 +60,7 @@ constexpr uint8_t kVorbisChannelLayoutOffsets[kMaxChannels][kMaxChannels] = {
     { 0, 2, 1, 5, 3, 4 },
     { 0, 2, 1, 6, 5, 3, 4 },
     { 0, 2, 1, 7, 5, 6, 3, 4 },
-};
+}};
 
 struct ChannelUpdate {
     int32_t frameIndex = 0;
@@ -150,7 +155,7 @@ public:
     }
 
     AVCodecParameters const *codecParameters() const {
-        return _format->streams[streamIndex]->codecpar;
+        return broadcast_audio::spanOf(_format->streams, _format->nb_streams)[(size_t)streamIndex]->codecpar;
     }
 
     int streamIndex = -1;
@@ -178,7 +183,7 @@ private:
             return;
         }
         for (unsigned int i = 0; i < _format->nb_streams; i++) {
-            AVStream *stream = _format->streams[i];
+            AVStream *stream = broadcast_audio::spanOf(_format->streams, _format->nb_streams)[i];
             if (stream->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) {
                 continue;
             }
@@ -244,22 +249,22 @@ struct ListenerAudioCodec {
         if (parameters->codec_id != AV_CODEC_ID_OPUS || !parameters->extradata || parameters->extradata_size < kOpusHeadSize) {
             return false;
         }
-        const uint8_t *head = parameters->extradata;
+        const auto head = broadcast_audio::spanOf<const uint8_t>(parameters->extradata, (size_t)parameters->extradata_size);
         channels = head[9];
         if (channels < 1 || channels > kMaxChannels) {
             return false;
         }
-        preSkip = AV_RL16(head + 10);
-        const int gain = (int16_t)AV_RL16(head + 16);
+        preSkip = AV_RL16((head.subspan<10, 2>().data()));
+        const int gain = (int16_t)AV_RL16((head.subspan<16, 2>().data()));
         const int channelMap = head[18];
         int streams = 1;
         int coupled = channels > 1 ? 1 : 0;
-        uint8_t mapping[kMaxChannels] = { 0, 1 };
-        const uint8_t *table = mapping;
+        std::array<uint8_t, kMaxChannels> mapping = { 0, 1 };
+        std::span<const uint8_t> table = mapping;
         if (parameters->extradata_size >= kOpusHeadSize + 2 + channels) {
             streams = head[kOpusHeadSize];
             coupled = head[kOpusHeadSize + 1];
-            table = head + kOpusHeadSize + 2;
+            table = head.subspan(kOpusHeadSize + 2);
         } else if (channels > 2 || channelMap != 0) {
             return false;
         }
@@ -269,12 +274,12 @@ struct ListenerAudioCodec {
         }
         if (channels > 2) {
             for (int i = 0; i < channels; i++) {
-                mapping[i] = table[kVorbisChannelLayoutOffsets[channels - 1][i]];
+                mapping[(size_t)i] = table[kVorbisChannelLayoutOffsets[(size_t)channels - 1][(size_t)i]];
             }
             table = mapping;
         }
         int error = OPUS_OK;
-        decoder = opus_multistream_decoder_create((opus_int32)broadcast_audio::Core::kSampleRate, channels, streams, coupled, table, &error);
+        decoder = opus_multistream_decoder_create((opus_int32)broadcast_audio::Core::kSampleRate, channels, streams, coupled, table.data(), &error);
         return decoder && opus_multistream_decoder_ctl(decoder, OPUS_SET_GAIN(gain)) == OPUS_OK;
     }
 };
@@ -352,8 +357,9 @@ private:
             size_t sideSize = 0;
             const uint8_t *side = av_packet_get_side_data(_packet, AV_PKT_DATA_SKIP_SAMPLES, &sideSize);
             if (side && sideSize >= 10) {
-                _skip = std::max<int>(0, (int32_t)AV_RL32(side));
-                padding = AV_RL32(side + 4);
+                const auto skip = broadcast_audio::spanOf(side, sideSize);
+                _skip = std::max<int>(0, (int32_t)AV_RL32((skip.first<4>().data())));
+                padding = AV_RL32((skip.subspan<4, 4>().data()));
             }
             const bool discard = (_packet->flags & AV_PKT_FLAG_DISCARD) != 0;
             av_packet_unref(_packet);
@@ -491,12 +497,11 @@ bool enqueueListenerAudio(broadcast_audio::Core &core, int64_t timestampMs, Deco
     for (auto const &ssrc : audio.ssrcs) {
         broadcast_audio::ChannelSamples entry;
         entry.ssrc = ssrc.ssrc;
-        entry.samples = ssrc.samples.data();
-        entry.count = ssrc.samples.size();
+        entry.samples = ssrc.samples;
         entry.startSample = ssrc.startSample;
         entries.push_back(entry);
     }
-    return core.enqueueSegment(timestampMs, entries.data(), entries.size());
+    return core.enqueueSegment(timestampMs, entries);
 }
 
 } // namespace broadcast_media
