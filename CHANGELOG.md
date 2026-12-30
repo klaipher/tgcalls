@@ -7,6 +7,7 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- libc++ extensive checks in the signaling, reflector and app-side broadcast sources (`tgcalls/v2/Signaling*`, `ExternalSignalingConnection`, `Reflector*`, `macos/Sources/BroadcastMedia`), set in each file before its first include, so every platform's build gets them. Release builds of the rest keep what the app sets.
 - **Host builds keep memory-bug warnings** (2026-12-30).
   - `tools/cli/BUILD`: the targets that said `-w` use the app repository's `MEMORY_WARNINGS`; their sources pass it.
   - `ios/Sources/SharedAudioDeviceMixerTest.cpp`: follows the span interface of the app's broadcast audio core.

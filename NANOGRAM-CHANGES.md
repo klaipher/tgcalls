@@ -7,6 +7,13 @@ implementation for iOS and macOS: the former `nanogram-mac` branch is merged int
 First version, assembled from commit subjects and the iOS repository's `docs/subsystems/tgcalls/`. Entries marked
 (check) were not re-verified against the code.
 
+### libc++ extensive checks for signaling, reflector and broadcast sources (2026-12-30)
+- What: these files define `_LIBCPP_HARDENING_MODE_EXTENSIVE` before their first include.
+- Where: `tgcalls/v2/Signaling*.cpp`, `tgcalls/v2/ExternalSignalingConnection.cpp`, `tgcalls/v2/Reflector*.cpp`, `macos/Sources/BroadcastMedia/*.cpp`.
+- Why: they read what another side sends; defensive checks are worth their small cost outside the media hot paths.
+- Upstream: no.
+- Sync: keep the three lines at the top of each file; add them to a new signaling or reflector source.
+
 ### Voice enhancement core (shared)
 - What: the platform-neutral DSP of the "Voice enhancement" recording feature: C API `ve_create / ve_process / ve_flush / ve_delay_samples / ve_get_class / ve_get_level / ve_set_level / ve_take_average_block_micros / ve_destroy`, 48 kHz mono int16, profiles HEADSET, PHONE_FAR, ANALYZE. Uses WebRTC `AudioProcessing` (noise suppression, AGC2) and RNNoise.
 - Where: `voice_enhance/` (header comment says what each platform calls), host test `tests/voice_enhance/`. Android's JNI glue stays in the Android repository.
