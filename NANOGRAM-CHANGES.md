@@ -7,6 +7,13 @@ implementation for iOS and macOS: the former `nanogram-mac` branch is merged int
 First version, assembled from commit subjects and the iOS repository's `docs/subsystems/tgcalls/`. Entries marked
 (check) were not re-verified against the code.
 
+### Mac broadcast audio and media: checked pointer and length use (2026-12-30)
+- What: the broadcast sources of the Mac take spans, and unchecked pointer or length use does not build in them.
+- Where: `macos/Sources/BroadcastAudio`, `macos/Sources/BroadcastMedia` (`BroadcastSpan.h`).
+- Why: they read data from other people; the same rule as the app's iOS copy.
+- Upstream: no.
+- Sync: keep the `#pragma clang diagnostic error` below the includes of each source.
+
 ### Voice enhancement core (shared)
 - What: the platform-neutral DSP of the "Voice enhancement" recording feature: C API `ve_create / ve_process / ve_flush / ve_delay_samples / ve_get_class / ve_get_level / ve_set_level / ve_take_average_block_micros / ve_destroy`, 48 kHz mono int16, profiles HEADSET, PHONE_FAR, ANALYZE. Uses WebRTC `AudioProcessing` (noise suppression, AGC2) and RNNoise.
 - Where: `voice_enhance/` (header comment says what each platform calls), host test `tests/voice_enhance/`. Android's JNI glue stays in the Android repository.

@@ -7,6 +7,13 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **Mac broadcast audio and media: pointer and length are spans** (2026-12-30).
+  - `macos/Sources/Broadcast{Audio,Media}`: unchecked pointer or length use is a build error in these sources
+    (`diagnostic error "-Wunsafe-buffer-usage"`); `BroadcastSpan.h` turns a C pair into a span. `ChannelSamples`,
+    `Core::enqueueSegment` and `Levels::update` take spans.
+  - Checked: the core, levels and part-header host tests under ASan and UBSan; a mutation run of the part header, audio
+    and video parsers. No broadcast was watched.
+
 - **The software AV1 encoder runs at SVT-AV1 parallelism level 1 instead of 3** (2026-12-30, r1230).
   - `SvtAv1Encoder.cpp`: 8% fewer instructions and about 6 MB less memory at 720p, the frame is ready about 2 ms later
     (measured on an M4 with frames paced at 30 per second). Not measured on an iPhone.

@@ -3,16 +3,20 @@
 #include "BroadcastAudioCoreBridge.h"
 #include "BroadcastListenerAudio.h"
 #include "BroadcastPartHeader.h"
+#include "BroadcastSpan.h"
 #include "BroadcastVideoDecoder.h"
 
-#include <cstring>
+#include <algorithm>
 #include <span>
+
+// Unchecked pointer and length use does not build here (BroadcastSpan.h turns a C pair into a span).
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
 
 namespace {
 
 // The C callers' pointer and length, as one span from here on; a null pointer is an empty one.
 std::span<const uint8_t> bytes(const uint8_t *data, size_t size) {
-    return data ? std::span<const uint8_t>(data, size) : std::span<const uint8_t>();
+    return broadcast_audio::spanOf(data, size);
 }
 
 } // namespace
@@ -40,16 +44,17 @@ bool BroadcastListenerAudioReadInfo(const uint8_t *data, size_t size, BroadcastL
     if (!parsed) {
         return false;
     }
-    std::memset(info, 0, sizeof(*info));
+    *info = BroadcastListenerAudioInfo{};
     info->durationMs = parsed->durationMs;
-    const size_t capacity = sizeof(info->endpoints) / sizeof(info->endpoints[0]);
+    const std::span<BroadcastListenerAudioEndpoint> endpoints(info->endpoints);
     for (auto const &it : parsed->videoChannels) {
-        if (info->endpointCount == capacity || it.first.size() >= sizeof(info->endpoints[0].endpointId)) {
+        if (info->endpointCount == endpoints.size() || it.first.size() >= sizeof(BroadcastListenerAudioEndpoint::endpointId)) {
             return false;
         }
-        BroadcastListenerAudioEndpoint &endpoint = info->endpoints[info->endpointCount];
-        std::memcpy(endpoint.endpointId, it.first.data(), it.first.size());
-        endpoint.endpointId[it.first.size()] = 0;
+        BroadcastListenerAudioEndpoint &endpoint = endpoints[info->endpointCount];
+        const std::span<char> endpointId(endpoint.endpointId);
+        std::ranges::copy(it.first, endpointId.begin());
+        endpointId[it.first.size()] = 0;
         endpoint.channelId = it.second;
         info->endpointCount++;
     }
@@ -125,7 +130,7 @@ bool BroadcastVideoPartFrameAt(BroadcastVideoPartRef part, double seconds, Broad
     if (!decoded) {
         return false;
     }
-    std::memset(frame, 0, sizeof(*frame));
+    *frame = BroadcastVideoFrame{};
     frame->index = decoded->index;
     frame->pts = decoded->pts;
     frame->rotation = decoded->rotation;

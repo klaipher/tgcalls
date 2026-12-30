@@ -2,6 +2,7 @@
 
 #include "BroadcastMediaIO.h"
 #include "BroadcastPartHeader.h"
+#include "BroadcastSpan.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -10,8 +11,12 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
-#include <cstring>
+#include <algorithm>
+#include <span>
 #include <vector>
+
+// Unchecked pointer and length use does not build here (BroadcastSpan.h turns a C pair into a span).
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
 
 // A port of the engine's VideoStreamingPart (its test-only copy: Tests/EngineReference/VideoStreamingPart.cpp): the
 // same container opening,
@@ -61,7 +66,7 @@ bool sameCodecParameters(AVCodecParameters const &lhs, AVCodecParameters const &
     if (lhs.codec_id != rhs.codec_id || lhs.extradata_size != rhs.extradata_size) {
         return false;
     }
-    if (lhs.extradata_size != 0 && std::memcmp(lhs.extradata, rhs.extradata, (size_t)lhs.extradata_size) != 0) {
+    if (lhs.extradata_size != 0 && !std::ranges::equal(broadcast_audio::spanOf(lhs.extradata, (size_t)lhs.extradata_size), broadcast_audio::spanOf(rhs.extradata, (size_t)rhs.extradata_size))) {
         return false;
     }
     return lhs.format == rhs.format &&
@@ -79,20 +84,41 @@ bool sameCodecParameters(AVCodecParameters const &lhs, AVCodecParameters const &
         lhs.chroma_location == rhs.chroma_location;
 }
 
+#pragma clang unsafe_buffer_usage begin
+// A decoded frame's plane, `height` rows of `width` bytes, `linesize` apart (FFmpeg's layout), packed into `to`.
+void copyPlane(std::span<uint8_t> to, const uint8_t *from, int linesize, int width, int height) {
+    for (int row = 0; row < height; row++) {
+        const std::span<const uint8_t> line(from + (size_t)row * (size_t)linesize, (size_t)width);
+        std::ranges::copy(line, to.subspan((size_t)row * (size_t)width, (size_t)width).begin());
+    }
+}
+#pragma clang unsafe_buffer_usage end
+
+#pragma clang unsafe_buffer_usage begin
+// FFmpeg's list of offered formats ends with AV_PIX_FMT_NONE.
+std::span<const enum AVPixelFormat> offeredFormats(const enum AVPixelFormat *formats) {
+    size_t count = 0;
+    while (formats[count] != AV_PIX_FMT_NONE) {
+        count++;
+    }
+    return std::span<const enum AVPixelFormat>(formats, count);
+}
+#pragma clang unsafe_buffer_usage end
+
 // VideoToolbox when it is offered and a device exists; otherwise the first software format. A VideoToolbox setup that
 // fails makes FFmpeg ask again without it.
 enum AVPixelFormat chooseFormat(AVCodecContext *context, const enum AVPixelFormat *formats) {
     if (context->hw_device_ctx) {
-        for (const enum AVPixelFormat *format = formats; *format != AV_PIX_FMT_NONE; format++) {
-            if (*format == AV_PIX_FMT_VIDEOTOOLBOX) {
-                return *format;
+        for (const enum AVPixelFormat format : offeredFormats(formats)) {
+            if (format == AV_PIX_FMT_VIDEOTOOLBOX) {
+                return format;
             }
         }
     }
-    for (const enum AVPixelFormat *format = formats; *format != AV_PIX_FMT_NONE; format++) {
-        const AVPixFmtDescriptor *descriptor = av_pix_fmt_desc_get(*format);
+    for (const enum AVPixelFormat format : offeredFormats(formats)) {
+        const AVPixFmtDescriptor *descriptor = av_pix_fmt_desc_get(format);
         if (descriptor && !(descriptor->flags & AV_PIX_FMT_FLAG_HWACCEL)) {
-            return *format;
+            return format;
         }
     }
     return AV_PIX_FMT_NONE;
@@ -274,7 +300,7 @@ std::unique_ptr<VideoPart> VideoPart::open(std::shared_ptr<VideoDecoder> decoder
         return nullptr;
     }
     for (unsigned int i = 0; i < state.format->nb_streams; i++) {
-        AVStream *stream = state.format->streams[i];
+        AVStream *stream = broadcast_audio::spanOf(state.format->streams, state.format->nb_streams)[i];
         if (stream->codecpar->codec_type != AVMEDIA_TYPE_VIDEO) {
             continue;
         }
@@ -340,13 +366,9 @@ std::optional<VideoFrame> VideoPart::nextFrame() {
                 frame.y.resize((size_t)(width * height));
                 frame.u.resize((size_t)(chromaWidth * chromaHeight));
                 frame.v.resize((size_t)(chromaWidth * chromaHeight));
-                for (int row = 0; row < height; row++) {
-                    std::memcpy(frame.y.data() + (size_t)(row * width), state.frame->data[0] + (size_t)row * (size_t)state.frame->linesize[0], (size_t)width);
-                }
-                for (int row = 0; row < chromaHeight; row++) {
-                    std::memcpy(frame.u.data() + (size_t)(row * chromaWidth), state.frame->data[1] + (size_t)row * (size_t)state.frame->linesize[1], (size_t)chromaWidth);
-                    std::memcpy(frame.v.data() + (size_t)(row * chromaWidth), state.frame->data[2] + (size_t)row * (size_t)state.frame->linesize[2], (size_t)chromaWidth);
-                }
+                copyPlane(frame.y, state.frame->data[0], state.frame->linesize[0], width, height);
+                copyPlane(frame.u, state.frame->data[1], state.frame->linesize[1], chromaWidth, chromaHeight);
+                copyPlane(frame.v, state.frame->data[2], state.frame->linesize[2], chromaWidth, chromaHeight);
             } else {
                 converted = false;
                 decoder.skipped++;

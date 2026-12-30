@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <utility>
 
 namespace broadcast_audio {
@@ -25,7 +26,8 @@ public:
     ~Levels();
 
     // `samples`: one 10 ms block (480 samples) before gain.
-    std::pair<float, bool> update(uint32_t ssrc, const int16_t *samples);
+    // One 10 ms block of 48 kHz mono.
+    std::pair<float, bool> update(uint32_t ssrc, std::span<const int16_t, 480> samples);
 
 private:
     std::unique_ptr<LevelSlots> _slots;
