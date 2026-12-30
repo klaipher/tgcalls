@@ -7,6 +7,9 @@
 #include <span>
 #include <utility>
 
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
+
 namespace broadcast_audio {
 
 class LevelSlots;
@@ -26,7 +29,6 @@ public:
     ~Levels();
 
     // `samples`: one 10 ms block (480 samples) before gain.
-    // One 10 ms block of 48 kHz mono.
     std::pair<float, bool> update(uint32_t ssrc, std::span<const int16_t, 480> samples);
 
 private:
@@ -34,5 +36,7 @@ private:
 };
 
 } // namespace broadcast_audio
+
+#pragma clang diagnostic pop
 
 #endif

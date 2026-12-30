@@ -11,6 +11,7 @@ moved under their date when the app repositories pin them.
   - `macos/Sources/Broadcast{Audio,Media}`: unchecked pointer or length use is a build error in these sources
     (`diagnostic error "-Wunsafe-buffer-usage"`); `BroadcastSpan.h` turns a C pair into a span. `ChannelSamples`,
     `Core::enqueueSegment` and `Levels::update` take spans.
+  - The headers carry the same error themselves: the one in a source starts after its includes.
   - Checked: the core, levels and part-header host tests under ASan and UBSan; a mutation run of the part header, audio
     and video parsers. No broadcast was watched.
 

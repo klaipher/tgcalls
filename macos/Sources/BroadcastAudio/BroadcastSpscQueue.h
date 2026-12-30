@@ -5,6 +5,9 @@
 #include <atomic>
 #include <cstddef>
 
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
+
 namespace broadcast_audio {
 
 // A lock-free ring for exactly one producer thread and one consumer thread, of fixed capacity: neither side allocates
@@ -45,5 +48,7 @@ private:
 };
 
 } // namespace broadcast_audio
+
+#pragma clang diagnostic pop
 
 #endif

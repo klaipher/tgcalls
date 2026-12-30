@@ -10,6 +10,9 @@
 #include <unordered_map>
 #include <vector>
 
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
+
 namespace broadcast_audio {
 
 // One entry of a segment: 48 kHz mono signed 16-bit PCM of one ssrc, the segment's samples [startSample, startSample +
@@ -99,5 +102,7 @@ private:
 };
 
 } // namespace broadcast_audio
+
+#pragma clang diagnostic pop
 
 #endif

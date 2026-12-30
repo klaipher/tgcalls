@@ -4,6 +4,9 @@
 #include <cstddef>
 #include <span>
 
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
+
 namespace broadcast_audio {
 
 #pragma clang unsafe_buffer_usage begin
@@ -15,5 +18,7 @@ std::span<T> spanOf(T *data, size_t size) {
 #pragma clang unsafe_buffer_usage end
 
 } // namespace broadcast_audio
+
+#pragma clang diagnostic pop
 
 #endif

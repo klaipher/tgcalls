@@ -7,6 +7,9 @@
 #include <span>
 #include <string>
 
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wunsafe-buffer-usage"
+
 namespace broadcast_media {
 
 // The header in front of a video or unified broadcast part (the engine's VideoStreamingPart, Tests/EngineReference/,
@@ -43,5 +46,7 @@ struct PartHeaderLayout {
 std::optional<PartHeaderLayout> parsePartHeaderLayout(std::span<const uint8_t> data);
 
 } // namespace broadcast_media
+
+#pragma clang diagnostic pop
 
 #endif
