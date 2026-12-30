@@ -53,6 +53,7 @@
 #include "rtc_base/logging.h"
 #include "api/task_queue/pending_task_safety_flag.h"
 #include "api/units/time_delta.h"
+#include <algorithm>
 #include <atomic>
 
 #import <TdBinding/TdBinding.h>
@@ -104,7 +105,7 @@
 - (std::shared_ptr<tgcalls::CallAudioTone>)asTone {
     std::vector<int16_t> data;
     data.resize(_samples.length / 2);
-    memcpy(data.data(), _samples.bytes, _samples.length);
+    memcpy(data.data(), _samples.bytes, data.size() * sizeof(int16_t));
     
     return std::make_shared<tgcalls::CallAudioTone>(std::move(data), (int)_sampleRate, (int)_loopCount);
 }
@@ -2055,7 +2056,7 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
         };
         
         auto encryptionKeyValue = std::make_shared<std::array<uint8_t, 256>>();
-        memcpy(encryptionKeyValue->data(), key.bytes, key.length);
+        memcpy(encryptionKeyValue->data(), key.bytes, std::min<size_t>(key.length, encryptionKeyValue->size()));
         
         tgcalls::EncryptionKey encryptionKey(encryptionKeyValue, isOutgoing);
         

@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 struct AVIOContext;
@@ -13,7 +14,7 @@ namespace broadcast_media {
 // the same).
 class MemoryIO {
 public:
-    MemoryIO(const uint8_t *data, size_t size);
+    explicit MemoryIO(std::span<const uint8_t> data);
     ~MemoryIO();
 
     MemoryIO(MemoryIO const &) = delete;

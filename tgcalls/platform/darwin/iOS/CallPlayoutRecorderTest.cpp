@@ -1,6 +1,6 @@
 // Host test for CallPlayoutRecorder (the debug playout recording, TG_CALL_PLAYOUT_WAV=1):
 //
-//   ./build-input/bazel-9.2.0-darwin-arm64 test //submodules/TgVoipWebrtc:call_playout_recorder_test --test_output=errors
+//   ./build-input/bazel-9.4.0-darwin-arm64 test //submodules/TgVoipWebrtc:call_playout_recorder_test --test_output=errors
 
 #include "CallPlayoutRecorder.h"
 

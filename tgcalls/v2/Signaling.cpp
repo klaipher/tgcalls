@@ -7,6 +7,7 @@
 #include "media/base/media_engine.h"
 #include "media/base/sdp_video_format_utils.h"
 
+#include <limits>
 #include <sstream>
 
 namespace tgcalls {
@@ -14,6 +15,14 @@ namespace signaling {
 
 static std::string uint32ToString(uint32_t value) {
     return std::to_string(value);
+}
+
+// A JSON number of the peer's: a conversion past uint32_t's range is undefined, so it saturates (as arm64's does).
+static uint32_t numberToUInt32(double number) {
+    if (!(number > 0.0)) {
+        return 0;
+    }
+    return number < 4294967295.0 ? static_cast<uint32_t>(number) : std::numeric_limits<uint32_t>::max();
 }
 
 static uint32_t stringToUInt32(std::string const &string) {
@@ -60,7 +69,7 @@ std::optional<SsrcGroup> SsrcGroup_parse(json11::Json::object const &object) {
             }
             result.ssrcs.push_back(parsedSsrc);
         } else if (ssrc.is_number()) {
-            uint32_t parsedSsrc = (uint32_t)ssrc.number_value();
+            uint32_t parsedSsrc = numberToUInt32(ssrc.number_value());
             result.ssrcs.push_back(parsedSsrc);
         } else {
             RTC_LOG(LS_ERROR) << "Signaling: ssrcs item must be a string or a number";
@@ -296,7 +305,7 @@ std::optional<MediaContent> MediaContent_parse(json11::Json::object const &objec
     if (ssrc->second.is_string()) {
         result.ssrc = stringToUInt32(ssrc->second.string_value());
     } else if (ssrc->second.is_number()) {
-        result.ssrc = (uint32_t)ssrc->second.number_value();
+        result.ssrc = numberToUInt32(ssrc->second.number_value());
     } else {
         RTC_LOG(LS_ERROR) << "Signaling: ssrc must be a string or a number";
         return std::nullopt;
@@ -477,7 +486,7 @@ std::optional<NegotiateChannelsMessage> NegotiateChannelsMessage_parse(json11::J
     } else if (exchangeId->second.is_string()) {
         message.exchangeId = stringToUInt32(exchangeId->second.string_value());
     } else if (exchangeId->second.is_number()) {
-        message.exchangeId = (uint32_t)exchangeId->second.number_value();
+        message.exchangeId = numberToUInt32(exchangeId->second.number_value());
     } else {
         RTC_LOG(LS_ERROR) << "Signaling: exchangeId must be a string or a number";
         return std::nullopt;

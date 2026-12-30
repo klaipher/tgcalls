@@ -31,8 +31,10 @@ namespace {
 #if !TGCALLS_AV1_DECODE_ONLY
 // Starting values; the device check tunes them. SVT-AV1 enables presets up to M12 in real-time mode.
 constexpr int8_t kPreset = 11;
-// SVT-AV1 takes a parallelism level (1-6), not a thread count.
-constexpr uint32_t kParallelismLevel = 3;
+// SVT-AV1 takes a parallelism level (1-6), not a thread count. With frames paced at 30 per second on an M4, 1 instead
+// of 3 takes 8% fewer instructions and about 6 MB less memory for the same picture; a 720p frame is ready after about
+// 4 ms instead of 2.5.
+constexpr uint32_t kParallelismLevel = 1;
 // The largest key frame as a share of the average frame size; see createHandle.
 constexpr uint32_t kMaxIntraBitratePercent = 1000;
 // Quality-scaling thresholds on the scale SVT-AV1 reports a picture's QP in (0-63).

@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -25,7 +26,7 @@ struct ListenerAudioInfo {
     std::map<std::string, int32_t> videoChannels;
 };
 
-std::optional<ListenerAudioInfo> readListenerAudioInfo(const uint8_t *data, size_t size);
+std::optional<ListenerAudioInfo> readListenerAudioInfo(std::span<const uint8_t> data);
 
 // One ssrc's audio in a part: 48 kHz mono signed 16-bit, the part's samples [startSample, startSample + size), from
 // the ssrc's first mapped 10 ms frame to its last (zeros between, where it was unmapped).
@@ -46,7 +47,7 @@ struct DecodedListenerAudio {
 // channel. A part with no channel map or more than 8 channels has no audio. At most its first second is decoded;
 // the lowest 32 ssrcs with mapped audio are kept. nullopt when the bytes are over 128 KiB or not an Ogg stream with audio;
 // otherwise what could be decoded.
-std::optional<DecodedListenerAudio> decodeListenerAudio(const uint8_t *data, size_t size);
+std::optional<DecodedListenerAudio> decodeListenerAudio(std::span<const uint8_t> data);
 
 // The part as the audio core's segment `timestampMs`; false when the core refuses it. On the core's control thread
 // (its control calls come from one thread at a time).

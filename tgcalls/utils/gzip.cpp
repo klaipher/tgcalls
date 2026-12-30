@@ -69,7 +69,10 @@ std::optional<std::vector<uint8_t>> gunzipData(std::vector<uint8_t> const &data,
     stream.avail_out = 0;
 
     std::vector<uint8_t> output;
-    if (inflateInit2(&stream, 47) == Z_OK) {
+    if (inflateInit2(&stream, 47) != Z_OK) {
+        return std::nullopt;
+    }
+    {
         int status = Z_OK;
         output.resize(data.size() * 2);
         while (status == Z_OK) {
@@ -85,11 +88,13 @@ std::optional<std::vector<uint8_t>> gunzipData(std::vector<uint8_t> const &data,
             stream.avail_out = (uInt)(output.size() - stream.total_out);
             status = inflate(&stream, Z_SYNC_FLUSH);
         }
-        if (inflateEnd(&stream) == Z_OK) {
-            if (status == Z_STREAM_END) {
-                output.resize(stream.total_out);
-            }
+        inflateEnd(&stream);
+        // Only a whole stream is a result: a cut or damaged one stops short, and the buffer past what was written
+        // holds zeros that are not the message.
+        if (status != Z_STREAM_END) {
+            return std::nullopt;
         }
+        output.resize(stream.total_out);
     }
 
     if (sizeLimit > 0 && output.size() > sizeLimit) {

@@ -7,6 +7,23 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **The software AV1 encoder runs at SVT-AV1 parallelism level 1 instead of 3** (2026-12-30, r1230).
+  - `SvtAv1Encoder.cpp`: 8% fewer instructions and about 6 MB less memory at 720p, the frame is ready about 2 ms later
+    (measured on an M4 with frames paced at 30 per second). Not measured on an iPhone.
+
+- **Calls on 18.0.0 and 19.0.0: a signaling packet no longer costs a 2 MB buffer** (2026-12-30, r1230).
+  - `coreGunzipData` made a vector of the whole size limit for every packet. In the module (19.0.0) the interpreter
+    zero-fills it byte by byte: 119 M instructions, 10-16 ms of an M4 on the media thread for each ICE candidate, and
+    the module kept 2 MB until the end of the call. The buffer now starts at 16 KB (or 8 times the packet) and grows to
+    the same limit: 2 M instructions, 0.2 ms, 1.8 MB less. A damaged or oversized packet costs 14% more than before.
+  - The module's operand stack is 256 KB instead of 512 KB (`WamrCoreBackend.cpp`); the deepest use measured is 87 KB.
+  - Checked: the module built with the pinned wasi-sdk 35 and the iOS flags, run in WAMR 2.4.6 on the host: same
+    commands as before for 50 events; old against new inflate on 40,000 random, damaged and truncated bodies under
+    ASan and UBSan. No call was made.
+
+- **Stricter reading of call and broadcast data** (2026-12-30, r1230).
+  - The reflector's TCP framing, broadcast part headers, JSON numbers and compressed signaling go through checked spans and defined conversions; a broken stream closes instead of stalling. Mac broadcasts have the picture size limit iOS has.
+
 - **Group spatial audio follows the listener's head** (2026-12-29, r1230).
   - `SpatialAudioControl::setListenerYaw` (degrees, positive to the left) is added to each voice's azimuth when a frame is panned (`spatial::turnedAzimuth`); the stored places do not change. Yaw 0 is sample-identical, width 0 ignores it. macOS bridge: `-setSpatialListenerYaw:`. No iOS bridge yet.
   - Checked: `tests/group_spatial` (`testHeadYaw`). Not tried with headphones.

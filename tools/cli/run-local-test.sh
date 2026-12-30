@@ -34,7 +34,7 @@ done
 
 if [ ! -x "$BINARY" ]; then
     echo "Binary not found: $BINARY"
-    echo "Run: ./build-input/bazel-8.4.2 build //submodules/TgVoipWebrtc/tgcalls/tools/cli:tgcalls_cli"
+    echo "Run: ./build-input/bazel-9.4.0 build //submodules/TgVoipWebrtc/tgcalls/tools/cli:tgcalls_cli"
     exit 1
 fi
 

@@ -6,7 +6,7 @@
 // shared/opus/opus-options.sh): with TGCALLS_ENABLE_OPUS_DRED no blob is needed and one passed is ignored. Each test
 // keeps the blob rules on its not-built-in branch (Telegram's USE_WEIGHTS_FILE libopus).
 //
-//   ./build-input/bazel-9.2.0-darwin-arm64 test //submodules/TgVoipWebrtc:group_opus_dred_test \
+//   ./build-input/bazel-9.4.0-darwin-arm64 test //submodules/TgVoipWebrtc:group_opus_dred_test \
 //     //submodules/TgVoipWebrtc:group_opus_dred_unavailable_test --test_output=errors
 
 #include <algorithm>

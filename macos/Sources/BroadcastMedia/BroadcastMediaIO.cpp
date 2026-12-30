@@ -18,8 +18,8 @@ constexpr int kBufferSize = 4 * 1024;
 
 } // namespace
 
-MemoryIO::MemoryIO(const uint8_t *data, size_t size) :
-_data(data, data + size) {
+MemoryIO::MemoryIO(std::span<const uint8_t> data) :
+_data(data.begin(), data.end()) {
     uint8_t *buffer = (uint8_t *)av_malloc(kBufferSize);
     if (!buffer) {
         return;
@@ -73,7 +73,12 @@ int64_t MemoryIO::seek(void *opaque, int64_t offset, int whence) {
         base = 0;
         break;
     }
-    const int64_t target = std::clamp<int64_t>(base + offset, 0, size);
+    // The offset comes from the file's own tables: a sum past int64 is past the end.
+    int64_t position = 0;
+    if (__builtin_add_overflow(base, offset, &position)) {
+        position = offset > 0 ? size : 0;
+    }
+    const int64_t target = std::clamp<int64_t>(position, 0, size);
     io->_position = (size_t)target;
     return target;
 }

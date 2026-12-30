@@ -6,9 +6,19 @@
 #include "BroadcastVideoDecoder.h"
 
 #include <cstring>
+#include <span>
+
+namespace {
+
+// The C callers' pointer and length, as one span from here on; a null pointer is an empty one.
+std::span<const uint8_t> bytes(const uint8_t *data, size_t size) {
+    return data ? std::span<const uint8_t>(data, size) : std::span<const uint8_t>();
+}
+
+} // namespace
 
 bool BroadcastPartHeaderParse(const uint8_t *data, size_t size, BroadcastPartHeaderInfo *info) {
-    const auto layout = broadcast_media::parsePartHeaderLayout(data, size);
+    const auto layout = broadcast_media::parsePartHeaderLayout(bytes(data, size));
     if (!layout || !info) {
         return false;
     }
@@ -26,7 +36,7 @@ bool BroadcastListenerAudioReadInfo(const uint8_t *data, size_t size, BroadcastL
     if (!info) {
         return false;
     }
-    const auto parsed = broadcast_media::readListenerAudioInfo(data, size);
+    const auto parsed = broadcast_media::readListenerAudioInfo(bytes(data, size));
     if (!parsed) {
         return false;
     }
@@ -51,7 +61,7 @@ struct BroadcastListenerAudioPart {
 };
 
 BroadcastListenerAudioPartRef BroadcastListenerAudioDecode(const uint8_t *data, size_t size) {
-    auto decoded = broadcast_media::decodeListenerAudio(data, size);
+    auto decoded = broadcast_media::decodeListenerAudio(bytes(data, size));
     if (!decoded) {
         return nullptr;
     }
@@ -94,7 +104,7 @@ BroadcastVideoPartRef BroadcastVideoPartOpen(BroadcastVideoDecoderRef decoder, c
     if (!decoder) {
         return nullptr;
     }
-    auto part = broadcast_media::VideoPart::open(decoder->decoder, data, size);
+    auto part = broadcast_media::VideoPart::open(decoder->decoder, bytes(data, size));
     if (!part) {
         return nullptr;
     }

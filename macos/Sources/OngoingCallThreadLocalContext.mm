@@ -9,6 +9,7 @@
 #include "api/audio/create_audio_device_module.h"
 #include "api/environment/environment_factory.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <mutex>
@@ -1033,7 +1034,7 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
         };
         
         auto encryptionKeyValue = std::make_shared<std::array<uint8_t, 256>>();
-        memcpy(encryptionKeyValue->data(), key.bytes, key.length);
+        memcpy(encryptionKeyValue->data(), key.bytes, std::min<size_t>(key.length, encryptionKeyValue->size()));
         
         tgcalls::EncryptionKey encryptionKey(encryptionKeyValue, isOutgoing);
         

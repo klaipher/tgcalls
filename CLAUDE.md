@@ -12,7 +12,7 @@ This is a testbench repository for the tgcalls VoIP library (from Telegram). It 
 
 ## Build
 
-Requires Bazel 9.3.1 (the pin in klaipher/nanogram `versions.json`) (download to `build-input/` if not present):
+Requires Bazel 9.4.0 (the pin in klaipher/nanogram `versions.json`) (download to `build-input/` if not present):
 
 ```bash
 # One-time setup: create build configuration stub
@@ -21,11 +21,11 @@ mkdir -p build-input/configuration-repository/provisioning
 # (see build-input/configuration-repository/ for existing stubs)
 
 # Build the CLI test tool
-./build-input/bazel-9.2.0-darwin-arm64 build //submodules/TgVoipWebrtc/tgcalls/tools/cli:tgcalls_cli
+./build-input/bazel-9.4.0-darwin-arm64 build //submodules/TgVoipWebrtc/tgcalls/tools/cli:tgcalls_cli
 ```
 
 Use the pinned Bazel from `build-input/`, never a system-installed one: the version is pinned in the
-superproject's `versions.json` (`9.2.0` since 2026-09-14, `8.4.2` before that) and `Make.py` downloads it
+superproject's `versions.json` (`9.4.0` since 2026-12-26, `9.2.0` since 2026-09-14, `8.4.2` before that) and `Make.py` downloads it
 and verifies its SHA256. The binary name carries both version and arch.
 
 ## Linux Build
@@ -38,15 +38,15 @@ apt install gcc g++ clang-18 libc++-18-dev libc++abi-18-dev cmake meson ninja-bu
 
 Download the Linux Bazel binary to `build-input/` (the version `versions.json` pins):
 ```bash
-curl -fL "https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-linux-arm64" -o build-input/bazel-9.2.0-linux
-echo "049dd21f40ad979db11c3ee68c96a42ce75f1185e69ac61ab20de1501427a410  build-input/bazel-9.2.0-linux" | sha256sum -c -
-chmod +x build-input/bazel-9.2.0-linux
+curl -fL "https://github.com/bazelbuild/bazel/releases/download/9.4.0/bazel-9.4.0-linux-arm64" -o build-input/bazel-9.4.0-linux
+echo "5d9b8944bccfe51e6de6926299f3f66a7032d02fd8c946a91caf9f3969ed18f1  build-input/bazel-9.4.0-linux" | sha256sum -c -
+chmod +x build-input/bazel-9.4.0-linux
 ```
 
 Build the CLI test tool with clang and libc++:
 ```bash
 export CC=clang-18 CXX=clang++-18 BAZEL_CXXOPTS=-std=c++17:-stdlib=libc++ BAZEL_LINKLIBS=-lc++:-lc++abi:-lm
-./build-input/bazel-9.2.0-linux build //submodules/TgVoipWebrtc/tgcalls/tools/cli:tgcalls_cli
+./build-input/bazel-9.4.0-linux build //submodules/TgVoipWebrtc/tgcalls/tools/cli:tgcalls_cli
 ```
 
 - **libc++, not libstdc++.** WebRTC is built upstream with clang and libc++ only, and M159 does not compile against
@@ -745,7 +745,7 @@ dav1d at runtime.
   created: the native context exists only once the audio session is active, which is later than the first value. AV1 sending stops at once in Low Power Mode, below 20% battery, or at a serious or
   critical thermal state. It returns only when all three are clear, with the battery at 25% or more (or unknown), and
   30 s after the switch away. Charging is not read.
-- **The encoder** runs SVT-AV1 in its RTC mode: low delay, CBR, `enc_mode` 11, `level_of_parallelism` 3, no periodic
+- **The encoder** runs SVT-AV1 in its RTC mode: low delay, CBR, `enc_mode` 11, `level_of_parallelism` 1, no periodic
   keyframes, full range. A keyframe on request carries the sequence header. Rate changes go through SVT's events without
   a restart, and frame-rate changes only when the rate moves by more than 10%. A new resolution re-initialises the
   encoder: SVT's `RES_CHANGE_EVENT` needs 8-aligned sizes and cannot grow past the first size. Never call

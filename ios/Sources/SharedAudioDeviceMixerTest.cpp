@@ -1,5 +1,5 @@
 // Host test for the shared call audio device's mixer (Sources/OngoingCallThreadLocalContext.mm delegates to it).
-// Run: ./build-input/bazel-9.2.0-darwin-arm64 test //submodules/TgVoipWebrtc:shared_audio_device_mixer_test --test_output=errors
+// Run: ./build-input/bazel-9.4.0-darwin-arm64 test //submodules/TgVoipWebrtc:shared_audio_device_mixer_test --test_output=errors
 
 #include "SharedAudioDeviceMixer.h"
 

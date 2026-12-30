@@ -90,7 +90,15 @@ size_t RawTcpSocket::ProcessInput(std::span<const uint8_t> data) {
       return processed_bytes;
 
     uint32_t pkt_len = webrtc::GetLE32(data.subspan(processed_bytes, 4));
-    if (bytes_left < 4 + pkt_len)
+    if (pkt_len > kMaxPacketSize) {
+      // No packet is that long and the buffer never holds one: the stream is
+      // broken and nothing after this length can be found again. What is left
+      // is dropped and the socket closed.
+      RTC_LOG(LS_ERROR) << "RawTcpSocket: a packet of " << pkt_len << " bytes, closing";
+      Close();
+      return data.size();
+    }
+    if (bytes_left - 4 < pkt_len)
       return processed_bytes;
 
     webrtc::ReceivedIpPacket received_packet(

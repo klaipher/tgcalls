@@ -768,7 +768,7 @@ void CallCoreHost::executeCommand(json11::Json const &command) {
     const auto type = coreStringField(command, "@type");
 
     if (type == "core_ready") {
-        if ((int)command["abiVersion"].number_value() != 1) {
+        if (command["abiVersion"].int_value() != 1) {
             disableCoreWithFailure("core ABI version mismatch");
         }
     } else if (type == "pc_create") {
@@ -811,12 +811,12 @@ void CallCoreHost::executeCommand(json11::Json const &command) {
     } else if (type == "signaling_send_packet") {
         executeSignalingSendPacket(command);
     } else if (type == "set_timer") {
-        const int token = (int)command["token"].number_value();
+        const int token = command["token"].int_value();
         // Echoed back on the timer event so a core can discard a stale timer:
         // set_timer does NOT cancel a prior timer of the same token. Absent in a
         // command, number_value() yields 0, which the stats timer ignores.
-        const int generation = (int)command["generation"].number_value();
-        const int delayMs = (int)command["delayMs"].number_value();
+        const int generation = command["generation"].int_value();
+        const int delayMs = command["delayMs"].int_value();
         const auto weak = std::weak_ptr<CallCoreHost>(shared_from_this());
         _threads->getMediaThread()->PostDelayedTask([weak, token, generation]() {
             const auto strong = weak.lock();
@@ -840,7 +840,7 @@ void CallCoreHost::executeCommand(json11::Json const &command) {
         }
     } else if (type == "emit_signal_bars") {
         if (_signalBarsUpdated) {
-            _signalBarsUpdated((int)command["bars"].number_value());
+            _signalBarsUpdated(command["bars"].int_value());
         }
     } else if (type == "emit_remote_media_state") {
         if (_remoteMediaStateUpdated) {
@@ -1032,7 +1032,7 @@ void CallCoreHost::executeSetConfiguration(json11::Json const &command) {
             : webrtc::PeerConnectionInterface::IceTransportsType::kRelay;
     }
     if (command["candidatePoolSize"].is_number()) {
-        configuration.ice_candidate_pool_size = (int)command["candidatePoolSize"].number_value();
+        configuration.ice_candidate_pool_size = command["candidatePoolSize"].int_value();
     }
     if (command["iceServers"].is_array()) {
         configuration.servers.clear();
@@ -1157,7 +1157,7 @@ void CallCoreHost::executeAddIceCandidate(json11::Json const &command) {
         return;
     }
     webrtc::SdpParseError parseError;
-    webrtc::IceCandidate *iceCandidate = webrtc::CreateIceCandidate(coreStringField(command, "mid"), (int)command["mline"].number_value(), coreStringField(command, "sdp"), &parseError);
+    webrtc::IceCandidate *iceCandidate = webrtc::CreateIceCandidate(coreStringField(command, "mid"), command["mline"].int_value(), coreStringField(command, "sdp"), &parseError);
     if (iceCandidate) {
         std::unique_ptr<webrtc::IceCandidate> candidatePtr;
         candidatePtr.reset(iceCandidate);
@@ -1197,10 +1197,10 @@ void CallCoreHost::executeAddTransceiver(json11::Json const &command) {
             encodingParameters.active = encoding["active"].bool_value();
         }
         if (encoding["maxBitrateBps"].is_number()) {
-            encodingParameters.max_bitrate_bps = (int)encoding["maxBitrateBps"].number_value();
+            encodingParameters.max_bitrate_bps = encoding["maxBitrateBps"].int_value();
         }
         if (encoding["minBitrateBps"].is_number()) {
-            encodingParameters.min_bitrate_bps = (int)encoding["minBitrateBps"].number_value();
+            encodingParameters.min_bitrate_bps = encoding["minBitrateBps"].int_value();
         }
         if (encoding["scaleResolutionDownBy"].is_number()) {
             encodingParameters.scale_resolution_down_by = encoding["scaleResolutionDownBy"].number_value();
@@ -1311,10 +1311,10 @@ void CallCoreHost::executeSetParameters(json11::Json const &command) {
             parameters.encodings[i].active = encoding["active"].bool_value();
         }
         if (encoding["maxBitrateBps"].is_number()) {
-            parameters.encodings[i].max_bitrate_bps = (int)encoding["maxBitrateBps"].number_value();
+            parameters.encodings[i].max_bitrate_bps = encoding["maxBitrateBps"].int_value();
         }
         if (encoding["minBitrateBps"].is_number()) {
-            parameters.encodings[i].min_bitrate_bps = (int)encoding["minBitrateBps"].number_value();
+            parameters.encodings[i].min_bitrate_bps = encoding["minBitrateBps"].int_value();
         }
         if (encoding["scaleResolutionDownBy"].is_number()) {
             parameters.encodings[i].scale_resolution_down_by = encoding["scaleResolutionDownBy"].number_value();
@@ -1375,7 +1375,7 @@ void CallCoreHost::executeCreateDataChannel(json11::Json const &command) {
         dataChannelInit.negotiated = command["negotiated"].bool_value();
     }
     if (command["id"].is_number()) {
-        dataChannelInit.id = (int)command["id"].number_value();
+        dataChannelInit.id = command["id"].int_value();
     }
     std::string label = coreStringField(command, "label");
     if (label.empty()) {

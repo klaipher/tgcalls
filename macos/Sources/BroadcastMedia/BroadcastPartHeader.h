@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace broadcast_media {
@@ -26,7 +27,7 @@ struct PartHeader {
 // int32 eventCount (> 0), then the first event only: int32 offset, TL string endpointId, int32 rotation, int32 extra.
 // The header ends after that event, whatever eventCount says. The slice starts `offset` bytes after the header; nullopt
 // when anything is missing or the slice would be empty.
-std::optional<PartHeader> parsePartHeader(const uint8_t *data, size_t size);
+std::optional<PartHeader> parsePartHeader(std::span<const uint8_t> data);
 
 // The same parse with the strings as offsets and lengths into `data` (the C API's form).
 struct PartHeaderLayout {
@@ -39,7 +40,7 @@ struct PartHeaderLayout {
     size_t sliceSize = 0;
 };
 
-std::optional<PartHeaderLayout> parsePartHeaderLayout(const uint8_t *data, size_t size);
+std::optional<PartHeaderLayout> parsePartHeaderLayout(std::span<const uint8_t> data);
 
 } // namespace broadcast_media
 

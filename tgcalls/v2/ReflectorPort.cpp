@@ -1,10 +1,12 @@
 #include "v2/ReflectorPort.h"
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <utility>
 #include <vector>
 #include <random>
+#include <span>
 #include <sstream>
 
 #include "absl/algorithm/container.h"
@@ -682,8 +684,9 @@ bool ReflectorPort::HandleIncomingPacket(webrtc::AsyncPacketSocket* socket, webr
         return false;
     }
     
-    uint8_t const *data = packet.payload().data();
-    size_t size = packet.payload().size();
+    // The relay forwards the other side's bytes: read them through a span, whose subspans the hardened library checks.
+    const std::span<const uint8_t> data(packet.payload().data(), packet.payload().size());
+    const size_t size = data.size();
     webrtc::SocketAddress const &remote_addr = packet.source_address();
     auto packet_time_us = packet.arrival_time();
     
@@ -713,10 +716,7 @@ bool ReflectorPort::HandleIncomingPacket(webrtc::AsyncPacketSocket* socket, webr
         return false;
     }
 
-    uint8_t receivedPeerTag[16];
-    memcpy(receivedPeerTag, data, 16);
-
-    if (memcmp(receivedPeerTag, peer_tag_.data(), 16 - 4) != 0) {
+    if (memcmp(data.first(16 - 4).data(), peer_tag_.data(), 16 - 4) != 0) {
         RTC_LOG(LS_WARNING)
         << ToString()
         << ": Received REFLECTOR message with incorrect peer_tag";
@@ -751,23 +751,16 @@ bool ReflectorPort::HandleIncomingPacket(webrtc::AsyncPacketSocket* socket, webr
     if (size > 16 + 4 + 4) {
         bool isSpecialPacket = false;
         if (size >= 16 + 12) {
-            uint8_t specialTag[12];
-            memcpy(specialTag, data + 16, 12);
-
-            uint8_t expectedSpecialTag[12];
-            memset(expectedSpecialTag, 0xff, 12);
-
-            if (memcmp(specialTag, expectedSpecialTag, 12) == 0) {
-                isSpecialPacket = true;
-            }
+            const auto specialTag = data.subspan(16, 12);
+            isSpecialPacket = std::all_of(specialTag.begin(), specialTag.end(), [](uint8_t byte) { return byte == 0xff; });
         }
 
         if (!isSpecialPacket) {
             uint32_t senderTag = 0;
-            memcpy(&senderTag, data + 16, 4);
+            memcpy(&senderTag, data.subspan(16, 4).data(), 4);
 
             uint32_t dataSize = 0;
-            memcpy(&dataSize, data + 16 + 4, 4);
+            memcpy(&dataSize, data.subspan(16 + 4, 4).data(), 4);
             dataSize = be32toh(dataSize);
             if (dataSize > size - 16 - 4 - 4) {
                 RTC_LOG(LS_WARNING)
@@ -782,7 +775,7 @@ bool ReflectorPort::HandleIncomingPacket(webrtc::AsyncPacketSocket* socket, webr
                 if (packet_time_us.has_value()) {
                     packet_timestamp = packet_time_us->us_or(-1);
                 }
-                DispatchPacket(webrtc::ReceivedIpPacket::CreateFromLegacy(data + 16 + 4 + 4, dataSize, packet_timestamp, candidateAddress), webrtc::ProtocolType::PROTO_UDP);
+                DispatchPacket(webrtc::ReceivedIpPacket::CreateFromLegacy(data.subspan(16 + 4 + 4, dataSize).data(), dataSize, packet_timestamp, candidateAddress), webrtc::ProtocolType::PROTO_UDP);
             }
         }
     }

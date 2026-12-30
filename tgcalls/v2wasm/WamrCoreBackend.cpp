@@ -13,6 +13,11 @@ namespace tgcalls {
 
 namespace {
 
+// WAMR writes zeros over the whole operand stack when it makes the environment, so all of it stays dirty for the
+// length of the call. The deepest use measured is 87 KB: JSON nested 199 levels (json11 stops at 200) in a peer's
+// message. An ordinary call needs 3 KB. Past the end the core call traps; nothing is overwritten.
+constexpr uint32_t kOperandStackBytes = 256 * 1024;
+
 bool ensureWamrRuntime() {
     static bool initialized = []() {
         RuntimeInitArgs initArgs;
@@ -147,13 +152,13 @@ bool WamrCoreBackend::create(std::string const &configJson, EmitFn emit) {
     }
     wasm_runtime_set_wasi_args_ex(_module, nullptr, 0, nullptr, 0, nullptr, 0, nullptr, 0, _devNullFd, _devNullFd, _devNullFd);
 
-    _instance = wasm_runtime_instantiate(_module, 512 * 1024, 0, error, sizeof(error));
+    _instance = wasm_runtime_instantiate(_module, kOperandStackBytes, 0, error, sizeof(error));
     if (!_instance) {
         RTC_LOG(LS_ERROR) << "WamrCoreBackend: instantiate failed: " << error;
         return false;
     }
     wasm_runtime_set_custom_data(_instance, this);
-    _execEnv = wasm_runtime_create_exec_env(_instance, 512 * 1024);
+    _execEnv = wasm_runtime_create_exec_env(_instance, kOperandStackBytes);
     if (!_execEnv) {
         RTC_LOG(LS_ERROR) << "WamrCoreBackend: exec env failed";
         return false;

@@ -173,7 +173,14 @@ protected:
 
 class JsonDouble final : public Value<Json::NUMBER, double> {
     double number_value() const override { return m_value; }
-    int int_value() const override { return static_cast<int>(m_value); }
+    // The number comes from whoever wrote the JSON (a call's peer, the server), and a cast past int's range is
+    // undefined: clamp it, which is what arm64's conversion does; a NaN reads as 0.
+    int int_value() const override {
+        if (!(m_value >= std::numeric_limits<int>::min())) {
+            return std::isnan(m_value) ? 0 : std::numeric_limits<int>::min();
+        }
+        return m_value < std::numeric_limits<int>::max() ? static_cast<int>(m_value) : std::numeric_limits<int>::max();
+    }
     bool equals(const JsonValue * other) const override { return m_value == other->number_value(); }
     bool less(const JsonValue * other)   const override { return m_value <  other->number_value(); }
 public:

@@ -14,6 +14,13 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Upstream: no.
 - Sync: `Package.swift` excludes the directory until the Mac app wires it; the app's build needs WebRTC and RNNoise headers on the include path.
 
+### Call core module: small inflate buffer and operand stack (2026-12-30)
+- What: `coreGunzipData` starts with 16 KB (or 8 times the packet) and grows to the size limit; the WAMR operand stack is 256 KB.
+- Where: `tgcalls/v2wasm/CoreGzip.cpp`, `tgcalls/v2wasm/WamrCoreBackend.cpp`.
+- Why: a 2 MB vector per packet took 119 M instructions inside the interpreter and stayed in the module's memory.
+- Upstream: yes, as is.
+- Sync: the module is built from these sources; there is no embedded copy to refresh.
+
 ### Spatial voices in group calls (2026-12-28)
 - What: each remote voice of a group call is panned to its person's place in the grid; width 0 to 40 degrees
   (`CallsRuntimeSwitches::spatialVoicesDegrees`, 0 = off), optionally turned against the listener's head
@@ -222,3 +229,8 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - Upstream: no.
 - Sync: with a switch off, the factory sets nothing new and `passPixelBuffer` takes the copying path. Keep the
   `isDirectScreenFrame` crop branch in `DarwinVideoTrackSource::OnCapturedFrame` on top of upstream's adaptation.
+
+### Stricter reading of call and broadcast data (2026-12-30)
+- What: `json11::Json::int_value()` clamps to `int`'s range; `Signaling.cpp` converts numbers with a saturating helper; `gunzipData` refuses a stream that does not reach its end; the reflector's framing and the broadcast parsers read through spans and limits.
+- Where: `tgcalls/third-party/json11.cpp`, `tgcalls/v2/{Signaling,RawTcpSocket,ReflectorPort}.cpp`, `tgcalls/v2wasm/CallCoreHost.cpp`, `tgcalls/utils/gzip.cpp`, `macos/Sources/Broadcast{Media,Audio}/`, `{ios,macos}/Sources/OngoingCallThreadLocalContext.mm`.
+- Upstream: no. Sync: keep ours when one of these files is taken from upstream.

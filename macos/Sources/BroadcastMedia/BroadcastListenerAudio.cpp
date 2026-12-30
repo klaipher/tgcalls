@@ -124,11 +124,11 @@ int streamDurationMs(AVStream const *stream) {
 // The part opened for reading: its Ogg demuxer over a copy of the bytes, the first audio stream and its metadata.
 class OpenedPart {
 public:
-    static std::unique_ptr<OpenedPart> open(const uint8_t *data, size_t size) {
-        if (!data || size == 0 || size > kMaxPartSize) {
+    static std::unique_ptr<OpenedPart> open(std::span<const uint8_t> data) {
+        if (data.empty() || data.size() > kMaxPartSize) {
             return nullptr;
         }
-        auto part = std::unique_ptr<OpenedPart>(new OpenedPart(data, size));
+        auto part = std::unique_ptr<OpenedPart>(new OpenedPart(data));
         if (!part->_format || part->streamIndex < 0) {
             return nullptr;
         }
@@ -156,8 +156,8 @@ public:
     std::map<std::string, int32_t> endpointBits;
 
 private:
-    OpenedPart(const uint8_t *data, size_t size) :
-    _io(data, size) {
+    explicit OpenedPart(std::span<const uint8_t> data) :
+    _io(data) {
         const AVInputFormat *inputFormat = av_find_input_format("ogg");
         if (!inputFormat || !_io.context()) {
             return;
@@ -406,8 +406,8 @@ void updateMapping(std::vector<Mapping> &mapping, uint32_t ssrc, int32_t channel
 
 } // namespace
 
-std::optional<ListenerAudioInfo> readListenerAudioInfo(const uint8_t *data, size_t size) {
-    const auto part = OpenedPart::open(data, size);
+std::optional<ListenerAudioInfo> readListenerAudioInfo(std::span<const uint8_t> data) {
+    const auto part = OpenedPart::open(data);
     if (!part) {
         return std::nullopt;
     }
@@ -420,8 +420,8 @@ std::optional<ListenerAudioInfo> readListenerAudioInfo(const uint8_t *data, size
     return info;
 }
 
-std::optional<DecodedListenerAudio> decodeListenerAudio(const uint8_t *data, size_t size) {
-    const auto part = OpenedPart::open(data, size);
+std::optional<DecodedListenerAudio> decodeListenerAudio(std::span<const uint8_t> data) {
+    const auto part = OpenedPart::open(data);
     if (!part) {
         return std::nullopt;
     }

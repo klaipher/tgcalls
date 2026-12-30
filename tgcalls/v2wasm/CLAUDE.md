@@ -50,7 +50,7 @@ the parent repo's `MODULE.bazel`; genrule `reference_core_wasm` in
 
 ```bash
 # builds the CLI AND both modules (data deps):
-./build-input/bazel-8.4.2-darwin-arm64 build //submodules/TgVoipWebrtc/tgcalls/tools/cli:tgcalls_cli
+./build-input/bazel-9.4.0-darwin-arm64 build //submodules/TgVoipWebrtc/tgcalls/tools/cli:tgcalls_cli
 # modules land at: bazel-bin/submodules/TgVoipWebrtc/reference-core-abi1.wasm
 #                   bazel-bin/submodules/TgVoipWebrtc/variant-core-abi1.wasm
 
