@@ -287,8 +287,8 @@ void TestUnregisteringTheBroadcastModuleLeavesTheMix() {
 void TestOneChildsBroadcastOverwritesOnlyThatChild() {
     auto core = std::make_shared<broadcast_audio::Core>([] { return (int64_t)0; });
     std::vector<int16_t> samples(48000, 500);
-    broadcast_audio::ChannelSamples channel{1, samples.data(), samples.size()};
-    core->enqueueSegment(1000, &channel, 1);
+    broadcast_audio::ChannelSamples channel{1, samples};
+    core->enqueueSegment(1000, {&channel, 1});
     core->play(1000, 0, 0);
     core->setActive(true);
     broadcast_audio::PlayoutObserver observer(core);
