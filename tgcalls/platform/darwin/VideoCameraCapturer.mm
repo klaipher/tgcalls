@@ -642,7 +642,7 @@ static UIInterfaceOrientation currentInterfaceOrientation() {
     }
     int deviceRelativeVideoRotation = usingFrontCamera ? RTCVideoRotation_90 : RTCVideoRotation_90;
     if (!_rotationLock) {
-        RTCVideoRotation updatedRotation = (RTCVideoRotation)tgcalls::cameraFrameRotation(cameraDeviceOrientation(_orientation), usingFrontCamera, _rotation);
+        RTCVideoRotation updatedRotation = (RTCVideoRotation)tgcalls::cameraFrameRotation(cameraDeviceOrientation(_orientation), usingFrontCamera, (int)_rotation);
         if (_rotation != updatedRotation) {
             RTC_LOG(LS_INFO) << "VideoCameraCapturer: rotation " << (int)_rotation << " -> " << (int)updatedRotation << " (device orientation " << (int)_orientation << ", front camera " << usingFrontCamera << ")";
             _rotation = updatedRotation;

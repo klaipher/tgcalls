@@ -30,7 +30,6 @@ private:
     void GenerateThread();
     void RenderDigits(uint8_t* yPlane, int strideY, int frameNumber);
 
-    int participantId_;
     int fps_;
     uint8_t uTint_;
     uint8_t vTint_;

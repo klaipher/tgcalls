@@ -59,7 +59,7 @@ static const UVTint kTints[6] = {
 } // namespace
 
 FakeVideoTrackSource::FakeVideoTrackSource(int participantId, int fps)
-    : participantId_(participantId), fps_(fps > 0 ? fps : kFps) {
+    : fps_(fps > 0 ? fps : kFps) {
     const auto& tint = kTints[participantId % 6];
     uTint_ = tint.u;
     vTint_ = tint.v;

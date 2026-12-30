@@ -1,7 +1,7 @@
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
-load("//build-system/bazel-utils:memory_warnings.bzl", "MEMORY_WARNINGS")
+load("//build-system/bazel-utils:memory_warnings.bzl", "vendored_warnings")
 
 # Time-coded speaker tones and their detector (the broadcast testbench).
 cc_library(
@@ -31,7 +31,15 @@ TGCALLS_CLI_COPTS = [
     "-DRTC_ENABLE_VP9",
     "-DNDEBUG",
     "-std=c++20",
-] + MEMORY_WARNINGS + select({
+] + vendored_warnings([
+    # Interface implementations take parameters they do not need.
+    "unused-parameter",
+    # int counters compared with size().
+    "sign-compare",
+    "missing-field-initializers",
+    # abseil's annotations in C++ headers.
+    "nullability-completeness",
+]) + select({
     "@platforms//os:linux": ["-DWEBRTC_LINUX", "-DWEBRTC_POSIX"],
     "//conditions:default": ["-DWEBRTC_MAC", "-DWEBRTC_POSIX"],
 })
@@ -147,7 +155,12 @@ cc_binary(
         "-DRTC_ENABLE_VP9",
         "-DNDEBUG",
         "-std=c++20",
-    ] + MEMORY_WARNINGS + select({
+    ] + vendored_warnings([
+        "unused-parameter",
+        "sign-compare",
+        "missing-field-initializers",
+        "nullability-completeness",
+    ]) + select({
         "@platforms//os:linux": ["-DWEBRTC_LINUX", "-DWEBRTC_POSIX"],
         "//conditions:default": ["-DWEBRTC_MAC", "-DWEBRTC_POSIX"],
     }),
