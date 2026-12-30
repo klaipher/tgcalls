@@ -9,7 +9,7 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 
 ### libc++ extensive checks for signaling, reflector and broadcast sources (2026-12-30)
 - What: these files define `_LIBCPP_HARDENING_MODE_EXTENSIVE` before their first include.
-- Where: `tgcalls/v2/Signaling*.cpp`, `tgcalls/v2/ExternalSignalingConnection.cpp`, `tgcalls/v2/Reflector*.cpp`, `macos/Sources/BroadcastMedia/*.cpp`.
+- Where: `tgcalls/v2/Signaling*.cpp`, `tgcalls/v2/ExternalSignalingConnection.cpp`, `tgcalls/v2/Reflector*.cpp`, `tgcalls/v2/{RawTcpSocket,ContentNegotiation,InstanceV2CompatImpl}.cpp`, `tgcalls/{EncryptedConnection,Message}.cpp`, `tgcalls/group/GroupJoinPayloadInternal.cpp`, `tgcalls/third-party/json11.cpp` (not in the WebAssembly call core), `macos/Sources/BroadcastMedia/*.cpp`.
 - Why: they read what another side sends; defensive checks are worth their small cost outside the media hot paths.
 - Upstream: no.
 - Sync: keep the three lines at the top of each file; add them to a new signaling or reflector source.

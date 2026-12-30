@@ -19,6 +19,12 @@
  * THE SOFTWARE.
  */
 
+// Reads what the other side sent: libc++'s extensive checks in this file. The WebAssembly call core, which is sandboxed, stays small.
+#ifndef __wasm__
+#undef _LIBCPP_HARDENING_MODE
+#define _LIBCPP_HARDENING_MODE _LIBCPP_HARDENING_MODE_EXTENSIVE
+#endif
+
 #include "json11.hpp"
 #include <cassert>
 #include <cmath>

@@ -8,6 +8,10 @@
  *  be found in the AUTHORS file in the root of the source tree.
  */
 
+// Reads what the other side sent: libc++'s extensive checks in this file, on every platform that compiles it.
+#undef _LIBCPP_HARDENING_MODE
+#define _LIBCPP_HARDENING_MODE _LIBCPP_HARDENING_MODE_EXTENSIVE
+
 #include "RawTcpSocket.h"
 
 #include <stdint.h>
