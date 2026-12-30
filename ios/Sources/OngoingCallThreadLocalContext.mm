@@ -58,6 +58,11 @@
 
 #import <TdBinding/TdBinding.h>
 
+// `string` as UTF-8, which std::string can take: "" for nil and for a string with no UTF-8 form (an unpaired surrogate).
+static const char * _Nonnull utf8(NSString * _Nullable string) {
+    return string.UTF8String ?: "";
+}
+
 @implementation OngoingCallConnectionDescription
 
 - (instancetype _Nonnull)initWithConnectionId:(int64_t)connectionId ip:(NSString * _Nonnull)ip ipv6:(NSString * _Nonnull)ipv6 port:(int32_t)port peerTag:(NSData * _Nonnull)peerTag {
@@ -1200,7 +1205,7 @@ static std::atomic<bool> sharedCallAudioDeviceLegacyBehavior{false};
     if (self != nil) {
         assert(pixelBuffer != nil);
 
-        _pixelBuffer = CVPixelBufferRetain(pixelBuffer);
+        _pixelBuffer = (CVPixelBufferRef _Nonnull)CVPixelBufferRetain(pixelBuffer);
     }
     return self;
 }
@@ -1494,7 +1499,7 @@ private:
     if (self != nil) {
         _keepLandscape = keepLandscape;
         
-        std::string resolvedId = deviceId.UTF8String;
+        std::string resolvedId = utf8(deviceId);
         if (keepLandscape) {
             resolvedId += std::string(":landscape");
         }
@@ -1596,7 +1601,7 @@ tgcalls::VideoCaptureInterfaceObject *GetVideoCaptureAssumingSameThread(tgcalls:
 }
 
 - (void)switchVideoInput:(NSString * _Nonnull)deviceId {
-    std::string resolvedId = deviceId.UTF8String;
+    std::string resolvedId = utf8(deviceId);
     if (_keepLandscape) {
         resolvedId += std::string(":landscape");
     }
@@ -1823,7 +1828,7 @@ static void installConsoleCallLogSinkIfRequested() {
 static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
 
 + (void)logMessage:(NSString * _Nonnull)string {
-    RTC_LOG(LS_INFO) << std::string(string.UTF8String);
+    RTC_LOG(LS_INFO) << std::string(utf8(string));
 }
 
 + (void)setupLoggingFunction:(void (*)(NSString *))loggingFunction {
@@ -1909,7 +1914,7 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
     NSMutableArray<NSString *> *list = [[NSMutableArray alloc] init];
     
     for (const auto &version : tgcalls::Meta::Versions()) {
-        [list addObject:[NSString stringWithUTF8String:version.c_str()]];
+        [list addObject:(NSString * _Nonnull)[NSString stringWithUTF8String:version.c_str()]];
     }
     
     [list sortUsingComparator:^NSComparisonResult(NSString * _Nonnull lhs, NSString * _Nonnull rhs) {
@@ -1991,7 +1996,7 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
         std::unique_ptr<tgcalls::Proxy> proxyValue = nullptr;
         if (proxy != nil) {
             tgcalls::Proxy *proxyObject = new tgcalls::Proxy();
-            proxyObject->host = proxy.host.UTF8String;
+            proxyObject->host = utf8(proxy.host);
             proxyObject->port = (uint16_t)proxy.port;
             proxyObject->login = proxy.username.UTF8String ?: "";
             proxyObject->password = proxy.password.UTF8String ?: "";
@@ -2003,7 +2008,7 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
             if (connection.hasStun) {
                 parsedRtcServers.push_back((tgcalls::RtcServer){
                     .id = 0,
-                    .host = connection.ip.UTF8String,
+                    .host = utf8(connection.ip),
                     .port = (uint16_t)connection.port,
                     .login = "",
                     .password = "",
@@ -2014,10 +2019,10 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
             if (connection.hasTurn || connection.hasTcp) {
                 parsedRtcServers.push_back((tgcalls::RtcServer){
                     .id = connection.reflectorId,
-                    .host = connection.ip.UTF8String,
+                    .host = utf8(connection.ip),
                     .port = (uint16_t)connection.port,
-                    .login = connection.username.UTF8String,
-                    .password = connection.password.UTF8String,
+                    .login = utf8(connection.username),
+                    .password = utf8(connection.password),
                     .isTurn = true,
                     .isTcp = connection.hasTcp
                 });
@@ -2026,14 +2031,14 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
         
         std::vector<std::string> preferredVideoCodecs;
         if (preferredVideoCodec != nil) {
-            preferredVideoCodecs.push_back([preferredVideoCodec UTF8String]);
+            preferredVideoCodecs.push_back(utf8(preferredVideoCodec));
         }
         
         std::vector<tgcalls::Endpoint> endpoints;
         
         std::string customParametersString = "{}";
         if (customParameters && customParameters.length != 0) {
-            customParametersString = std::string(customParameters.UTF8String);
+            customParametersString = std::string(utf8(customParameters));
         }
         
         tgcalls::Config config = {
@@ -2047,8 +2052,8 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
             .enableNS = true,
             .enableAGC = true,
             .enableCallUpgrade = false,
-            .logPath = { std::string(logPath.length == 0 ? "" : logPath.UTF8String) },
-            .statsLogPath = { std::string(statsLogPath.length == 0 ? "" : statsLogPath.UTF8String) },
+            .logPath = { std::string(logPath.length == 0 ? "" : utf8(logPath)) },
+            .statsLogPath = { std::string(statsLogPath.length == 0 ? "" : utf8(statsLogPath)) },
             .maxApiLayer = [OngoingCallThreadLocalContextWebrtc maxLayer],
             .enableHighBitrateVideo = true,
             .preferredVideoCodecs = preferredVideoCodecs,
@@ -2073,8 +2078,8 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
         }
         
         __weak OngoingCallThreadLocalContextWebrtc *weakSelf = self;
-        _tgVoip = tgcalls::Meta::Create([version UTF8String], (tgcalls::Descriptor){
-            .version = [version UTF8String],
+        _tgVoip = tgcalls::Meta::Create(utf8(version), (tgcalls::Descriptor){
+            .version = utf8(version),
             .config = config,
             .persistentState = (tgcalls::PersistentState){ derivedStateValue },
             .endpoints = endpoints,
@@ -2083,8 +2088,8 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
             .initialNetworkType = callControllerNetworkTypeForType(networkType),
             .encryptionKey = encryptionKey,
             .mediaDevicesConfig = tgcalls::MediaDevicesConfig {
-                .audioInputId = [audioInputDeviceId UTF8String],
-                .audioOutputId = [@"" UTF8String]
+                .audioInputId = utf8(audioInputDeviceId),
+                .audioOutputId = utf8(@"")
             },
             .videoCapture = [_videoCapturer getInterface],
             .stateUpdated = [weakSelf, queue](tgcalls::State state) {
@@ -2478,7 +2483,7 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
 
 - (void)setVideoSendCodecOverride:(NSString * _Nullable)codecName {
     if (_tgVoip) {
-        _tgVoip->setVideoSendCodecOverride(codecName.length != 0 ? std::string(codecName.UTF8String) : std::string());
+        _tgVoip->setVideoSendCodecOverride(codecName.length != 0 ? std::string(utf8(codecName)) : std::string());
     }
 }
 
@@ -2595,12 +2600,12 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
 
 - (void)switchAudioOutput:(NSString * _Nonnull)deviceId {
     if (_tgVoip) {
-        _tgVoip->setAudioOutputDevice(deviceId.UTF8String);
+        _tgVoip->setAudioOutputDevice(utf8(deviceId));
     }
 }
 - (void)switchAudioInput:(NSString * _Nonnull)deviceId {
     if (_tgVoip) {
-        _tgVoip->setAudioInputDevice(deviceId.UTF8String);
+        _tgVoip->setAudioInputDevice(utf8(deviceId));
     }
 }
 
@@ -2778,9 +2783,9 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
 
         tgcalls::GroupConfig config;
         config.need_log = true;
-        config.logPath.data = std::string(logPath.length == 0 ? "" : logPath.UTF8String);
+        config.logPath.data = std::string(logPath.length == 0 ? "" : utf8(logPath));
         
-        std::string statsLogPathValue(statsLogPath.length == 0 ? "" : statsLogPath.UTF8String);
+        std::string statsLogPathValue(statsLogPath.length == 0 ? "" : utf8(statsLogPath));
         
         std::function<std::vector<uint8_t>(std::vector<uint8_t> const &, int64_t, bool, int32_t)> mappedEncryptDecrypt;
         if (encryptDecrypt) {
@@ -2845,8 +2850,8 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
                 }
                 activityUpdated(result);
             },
-            .initialInputDeviceId = inputDeviceId.UTF8String,
-            .initialOutputDeviceId = outputDeviceId.UTF8String,
+            .initialInputDeviceId = utf8(inputDeviceId),
+            .initialOutputDeviceId = utf8(outputDeviceId),
             .videoCapture = [_videoCapturer getInterface],
             .outgoingAudioBitrateKbit = outgoingAudioBitrateKbit,
             .dredFixedPacketLossPercent = dredFixedPacketLossPercent,
@@ -3049,14 +3054,14 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
 - (void)emitJoinPayload:(void (^ _Nonnull)(NSString * _Nonnull, uint32_t))completion {
     if (_instance) {
         _instance->emitJoinPayload([completion](tgcalls::GroupJoinPayload const &payload) {
-            completion([NSString stringWithUTF8String:payload.json.c_str()], payload.audioSsrc);
+            completion([NSString stringWithUTF8String:payload.json.c_str()] ?: @"", payload.audioSsrc);
         });
     }
 }
 
 - (void)setJoinResponsePayload:(NSString * _Nonnull)payload {
     if (_instance) {
-        _instance->setJoinResponsePayload(payload.UTF8String);
+        _instance->setJoinResponsePayload(utf8(payload));
     }
 }
 
@@ -3164,12 +3169,12 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
 
 - (void)switchAudioOutput:(NSString * _Nonnull)deviceId {
     if (_instance) {
-        _instance->setAudioOutputDevice(deviceId.UTF8String);
+        _instance->setAudioOutputDevice(utf8(deviceId));
     }
 }
 - (void)switchAudioInput:(NSString * _Nonnull)deviceId {
     if (_instance) {
-        _instance->setAudioInputDevice(deviceId.UTF8String);
+        _instance->setAudioInputDevice(utf8(deviceId));
     }
 }
 
@@ -3200,7 +3205,7 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
                 [queue dispatch:^{
                     __strong GroupCallThreadLocalContext *strongSelf = weakSelf;
                     if (strongSelf && strongSelf->_instance) {
-                        strongSelf->_instance->addIncomingVideoOutput(endpointId.UTF8String, sink);
+                        strongSelf->_instance->addIncomingVideoOutput(utf8(endpointId), sink);
                     }
                 }];
 
@@ -3229,9 +3234,9 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
                 [queue dispatch:^{
                     __strong GroupCallThreadLocalContext *strongSelf = weakSelf;
                     if (strongSelf && strongSelf->_instance) {
-                        strongSelf->_instance->addIncomingVideoOutput(endpointId.UTF8String, sink);
+                        strongSelf->_instance->addIncomingVideoOutput(utf8(endpointId), sink);
                         if (cloneSink) {
-                            strongSelf->_instance->addIncomingVideoOutput(endpointId.UTF8String, cloneSink);
+                            strongSelf->_instance->addIncomingVideoOutput(utf8(endpointId), cloneSink);
                         }
                     }
                 }];
@@ -3250,7 +3255,7 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
     _sinks[@(sinkId)] = storedSink;
 
     if (_instance) {
-        _instance->addIncomingVideoOutput(endpointId.UTF8String, [storedSink sink]);
+        _instance->addIncomingVideoOutput(utf8(endpointId), [storedSink sink]);
     }
 
     __weak GroupCallThreadLocalContext *weakSelf = self;
@@ -3282,7 +3287,10 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
             NSMutableDictionary<NSString *,OngoingGroupCallIncomingVideoStats *> *incomingVideoStats = [[NSMutableDictionary alloc] init];
 
             for (const auto &it : stats.incomingVideoStats) {
-                incomingVideoStats[[NSString stringWithUTF8String:it.first.c_str()]] = [[OngoingGroupCallIncomingVideoStats alloc] initWithReceivingQuality:it.second.receivingQuality availableQuality:it.second.availableQuality];
+                NSString *endpointId = [NSString stringWithUTF8String:it.first.c_str()];
+                if (endpointId != nil) {
+                    incomingVideoStats[endpointId] = [[OngoingGroupCallIncomingVideoStats alloc] initWithReceivingQuality:it.second.receivingQuality availableQuality:it.second.availableQuality];
+                }
             }
 
             completion([[OngoingGroupCallStats alloc] initWithIncomingVideoStats:incomingVideoStats]);

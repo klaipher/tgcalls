@@ -419,7 +419,9 @@ VideoCapturerInterfaceImpl::VideoCapturerInterfaceImpl(webrtc::scoped_refptr<web
     _source(source) {
     VideoCapturerInterfaceImplSourceDescription *sourceDescription = [VideoCapturerInterfaceImplReference selectCapturerDescriptionWithDeviceId:[NSString stringWithUTF8String:deviceId.c_str()]];
 
-    CMVideoDimensions dimensions = CMVideoFormatDescriptionGetDimensions(sourceDescription.format.formatDescription);
+    // A screen, a window or the app's own frames have no camera format.
+    CMFormatDescriptionRef formatDescription = sourceDescription.format.formatDescription;
+    CMVideoDimensions dimensions = formatDescription != nil ? CMVideoFormatDescriptionGetDimensions((CMFormatDescriptionRef _Nonnull)formatDescription) : CMVideoDimensions{0, 0};
     #ifdef WEBRTC_IOS
     outResolution.first = dimensions.height;
     outResolution.second = dimensions.width;

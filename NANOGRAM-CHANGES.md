@@ -7,6 +7,13 @@ implementation for iOS and macOS: the former `nanogram-mac` branch is merged int
 First version, assembled from commit subjects and the iOS repository's `docs/subsystems/tgcalls/`. Entries marked
 (check) were not re-verified against the code.
 
+### Bridge: nullability and buffer sizes in the headers (2026-12-30)
+- What: the public headers state nullability for every pointer and the length of every byte buffer; the Objective-C sources have no implicit nullable to nonnull conversion.
+- Where: `ios/` and `macos/PublicHeaders/TgVoipWebrtc`, `OngoingCallThreadLocalContext.mm` (`utf8()`), `tgcalls/platform/darwin/{RTCH265ProfileLevelId,VideoCapturerInterfaceImpl}.mm`.
+- Why: Swift sees real optionals and span overloads.
+- Upstream: yes, as is.
+- Sync: pass new `NSString` values to `std::string` through `utf8()`.
+
 ### libc++ extensive checks for signaling, reflector and broadcast sources (2026-12-30)
 - What: these files define `_LIBCPP_HARDENING_MODE_EXTENSIVE` before their first include.
 - Where: `tgcalls/v2/Signaling*.cpp`, `tgcalls/v2/ExternalSignalingConnection.cpp`, `tgcalls/v2/Reflector*.cpp`, `tgcalls/v2/{RawTcpSocket,ContentNegotiation,InstanceV2CompatImpl}.cpp`, `tgcalls/{EncryptedConnection,Message}.cpp`, `tgcalls/group/GroupJoinPayloadInternal.cpp`, `tgcalls/third-party/json11.cpp` (not in the WebAssembly call core), `macos/Sources/BroadcastMedia/*.cpp`.

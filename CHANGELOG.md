@@ -7,6 +7,14 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **Bridge headers say which pointers can be nil and how long buffers are** (2026-12-30).
+  - `ios/` and `macos/PublicHeaders/TgVoipWebrtc/{BroadcastMediaC,BroadcastAudioCoreC}.h`: `__sized_by`/`__counted_by` and
+    noescape, so Swift gets overloads that take spans; the bytes of a part may be nil when empty. Mac `LibYuvBinding.h` is annotated.
+  - `OngoingCallThreadLocalContext.mm`: strings go to `std::string` through `utf8()`, which gives "" for nil or for text with no
+    UTF-8 form; incoming video statistics skip an endpoint id that is not UTF-8.
+  - `VideoCapturerInterfaceImpl.mm`: no size is asked of a source without a camera format (screens, own frames).
+  - The Objective-C sources build with `-Werror=nullability-completeness -Werror=nullable-to-nonnull-conversion` for iOS and macOS.
+  - Checked: syntax check of every Objective-C source for both platforms; the Swift callers type-checked. No call was made.
 - **Mac broadcast video: the picture size limit holds for the whole probe** (2026-12-30).
   - `macos/Sources/BroadcastMedia/BroadcastVideoDecoder.cpp`: the probe sets the limit again before each packet, so a decoder
     it opens a second time has it too, and takes no streams that appear during the probe.

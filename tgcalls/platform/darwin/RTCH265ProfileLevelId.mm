@@ -19,9 +19,9 @@ NSString *const kRTCLevel31Main = @"4d001f";
 
 NSDictionary<NSString *, NSString *> *TGRTCH265StandardParameters(void) {
   return @{
-    @(webrtc::kH265FmtpProfileId) : @"1",
-    @(webrtc::kH265FmtpTierFlag) : @"0",
-    @(webrtc::kH265FmtpLevelId) : @"93",
-    @(webrtc::kH265FmtpTxMode) : @"SRST",
+    (NSString * _Nonnull)@(webrtc::kH265FmtpProfileId) : @"1",
+    (NSString * _Nonnull)@(webrtc::kH265FmtpTierFlag) : @"0",
+    (NSString * _Nonnull)@(webrtc::kH265FmtpLevelId) : @"93",
+    (NSString * _Nonnull)@(webrtc::kH265FmtpTxMode) : @"SRST",
   };
 }

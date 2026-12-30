@@ -8,6 +8,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <ptrcheck.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -39,7 +41,7 @@ void BroadcastAudioCoreSetActive(BroadcastAudioCoreRef _Nonnull core, bool activ
 void BroadcastAudioCoreSetVolume(BroadcastAudioCoreRef _Nonnull core, uint32_t ssrc, float volume);
 void BroadcastAudioCoreReset(BroadcastAudioCoreRef _Nonnull core);
 // Fills up to `capacity` levels (one per ssrc heard since the last call); returns how many.
-size_t BroadcastAudioCoreTakeLevels(BroadcastAudioCoreRef _Nonnull core, BroadcastAudioLevel *_Nonnull levels, size_t capacity);
+size_t BroadcastAudioCoreTakeLevels(BroadcastAudioCoreRef _Nonnull core, BroadcastAudioLevel *_Nonnull __counted_by(capacity) levels __attribute__((noescape)), size_t capacity);
 
 #ifdef __cplusplus
 }
