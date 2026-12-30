@@ -10,6 +10,13 @@
 
 #include <ptrcheck.h>
 
+// For Swift, which then takes spans. In C++ it would be part of the function's type and every definition would repeat it.
+#ifdef __cplusplus
+#define BROADCAST_NOESCAPE
+#else
+#define BROADCAST_NOESCAPE __attribute__((noescape))
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -41,7 +48,7 @@ void BroadcastAudioCoreSetActive(BroadcastAudioCoreRef _Nonnull core, bool activ
 void BroadcastAudioCoreSetVolume(BroadcastAudioCoreRef _Nonnull core, uint32_t ssrc, float volume);
 void BroadcastAudioCoreReset(BroadcastAudioCoreRef _Nonnull core);
 // Fills up to `capacity` levels (one per ssrc heard since the last call); returns how many.
-size_t BroadcastAudioCoreTakeLevels(BroadcastAudioCoreRef _Nonnull core, BroadcastAudioLevel *_Nonnull __counted_by(capacity) levels __attribute__((noescape)), size_t capacity);
+size_t BroadcastAudioCoreTakeLevels(BroadcastAudioCoreRef _Nonnull core, BroadcastAudioLevel *_Nonnull __counted_by(capacity) levels BROADCAST_NOESCAPE, size_t capacity);
 
 #ifdef __cplusplus
 }

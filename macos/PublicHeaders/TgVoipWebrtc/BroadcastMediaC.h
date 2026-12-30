@@ -31,7 +31,7 @@ typedef struct {
     size_t sliceSize;
 } BroadcastPartHeaderInfo;
 
-bool BroadcastPartHeaderParse(const uint8_t *_Nullable __sized_by(size) data __attribute__((noescape)), size_t size, BroadcastPartHeaderInfo *_Nonnull info);
+bool BroadcastPartHeaderParse(const uint8_t *_Nullable __sized_by(size) data BROADCAST_NOESCAPE, size_t size, BroadcastPartHeaderInfo *_Nonnull info);
 
 typedef struct {
     char endpointId[256];
@@ -47,13 +47,13 @@ typedef struct {
 } BroadcastListenerAudioInfo;
 
 // False when the bytes are not an Ogg stream with audio, or an endpoint is longer than 255 bytes.
-bool BroadcastListenerAudioReadInfo(const uint8_t *_Nullable __sized_by(size) data __attribute__((noescape)), size_t size, BroadcastListenerAudioInfo *_Nonnull info);
+bool BroadcastListenerAudioReadInfo(const uint8_t *_Nullable __sized_by(size) data BROADCAST_NOESCAPE, size_t size, BroadcastListenerAudioInfo *_Nonnull info);
 
 typedef struct BroadcastListenerAudioPart *BroadcastListenerAudioPartRef;
 
 // Decodes one listener-audio part on its own, with a fresh Opus decoder as the engine does: on any thread, in any
 // order, again if needed. NULL when the bytes are not an Ogg stream with audio.
-BroadcastListenerAudioPartRef _Nullable BroadcastListenerAudioDecode(const uint8_t *_Nullable __sized_by(size) data __attribute__((noescape)), size_t size);
+BroadcastListenerAudioPartRef _Nullable BroadcastListenerAudioDecode(const uint8_t *_Nullable __sized_by(size) data BROADCAST_NOESCAPE, size_t size);
 void BroadcastListenerAudioPartRelease(BroadcastListenerAudioPartRef _Nonnull part);
 
 // Hands a decoded part to the audio core as segment `timestampMs`. Call it on the core's control thread, the one that
@@ -89,7 +89,7 @@ BroadcastVideoDecoderRef _Nonnull BroadcastVideoDecoderCreate(bool allowHardware
 void BroadcastVideoDecoderRelease(BroadcastVideoDecoderRef _Nonnull decoder);
 
 // A video part (header and slice); NULL when it cannot be read. The part keeps its decoder alive.
-BroadcastVideoPartRef _Nullable BroadcastVideoPartOpen(BroadcastVideoDecoderRef _Nonnull decoder, const uint8_t *_Nullable __sized_by(size) data __attribute__((noescape)), size_t size);
+BroadcastVideoPartRef _Nullable BroadcastVideoPartOpen(BroadcastVideoDecoderRef _Nonnull decoder, const uint8_t *_Nullable __sized_by(size) data BROADCAST_NOESCAPE, size_t size);
 void BroadcastVideoPartRelease(BroadcastVideoPartRef _Nonnull part);
 
 // The frame to show `seconds` after the part's first frame; false when the part has no frames.
