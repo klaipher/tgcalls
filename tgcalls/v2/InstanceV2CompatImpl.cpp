@@ -5,6 +5,7 @@
 #if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")
 #include "CallsRemoteAudio.hpp"
 #endif
+#include <span>
 #include "BoundedHistory.h"
 #include "CallLogRedaction.h"
 #include "CallStatsLine.h"
@@ -402,10 +403,10 @@ public:
     _createAudioDeviceModule(descriptor.createAudioDeviceModule),
     _createWrappedAudioDeviceModule(descriptor.createWrappedAudioDeviceModule),
     _statsLogPath(descriptor.config.statsLogPath),
+    _signalingTranslator(_encryptionKey.isOutgoing),
     _eventLog(std::make_unique<webrtc::RtcEventLogNull>()),
     _taskQueueFactory(webrtc::CreateDefaultTaskQueueFactory()),
-    _videoCapture(descriptor.videoCapture),
-    _signalingTranslator(_encryptionKey.isOutgoing) {
+    _videoCapture(descriptor.videoCapture) {
         if (!descriptor.config.customParameters.empty()) {
             std::string parsingError;
             auto customParametersJson = json11::Json::parse(descriptor.config.customParameters, parsingError);
@@ -925,7 +926,7 @@ public:
                     // SCTP here); acks and resends leave through
                     // sendPendingSignalingServiceData.
                     webrtc::CopyOnWriteBuffer message;
-                    message.AppendData(data.data(), data.size());
+                    message.Append(std::span(data.data(), data.size()));
 
                     commitSendSignalingMessage(_signalingEncryptedConnection->prepareForSendingRawMessage(message, true));
                     // EncryptedConnection arms its resend timer only from a packet
@@ -2324,9 +2325,9 @@ InstanceV2CompatImpl::InstanceV2CompatImpl(Descriptor &&descriptor) {
         _logSink = std::make_unique<LogSinkImpl>(descriptor.config.logPath);
     }
     configureDebugLogging(webrtc::LS_INFO);
-    webrtc::LogMessage::SetLogToStderr(false);
+    setCallLogToStderr(false);
     if (_logSink) {
-        webrtc::LogMessage::AddLogToStream(_logSink.get(), webrtc::LS_INFO);
+        addCallLogSink(_logSink.get(), webrtc::LS_INFO);
     }
 
     _threads = StaticThreads::getThreads();
@@ -2339,7 +2340,7 @@ InstanceV2CompatImpl::InstanceV2CompatImpl(Descriptor &&descriptor) {
 }
 
 InstanceV2CompatImpl::~InstanceV2CompatImpl() {
-    webrtc::LogMessage::RemoveLogToStream(_logSink.get());
+    removeCallLogSink(_logSink.get());
 }
 
 void InstanceV2CompatImpl::receiveSignalingData(const std::vector<uint8_t> &data) {

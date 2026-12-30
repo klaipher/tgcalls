@@ -1,6 +1,7 @@
 #if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")
 #include "CallsRemoteAudio.hpp"
 #endif
+#include <span>
 #include "v2/InstanceV2Impl.h"
 #include "CallAudioWebRtc.h"
 #include "CallLogRedaction.h"
@@ -1587,7 +1588,7 @@ public:
                 }
                 case SignalingProtocolVersion::V2: {
                     webrtc::CopyOnWriteBuffer message;
-                    message.AppendData(data.data(), data.size());
+                    message.Append(std::span(data.data(), data.size()));
 
                     commitSendSignalingMessage(_signalingEncryptedConnection->prepareForSendingRawMessage(message, true));
 
@@ -2025,7 +2026,7 @@ public:
             std::unique_ptr<webrtc::SSLFingerprint> fingerprint;
             std::string sslSetup;
             if (initialSetup->fingerprints.size() != 0) {
-                fingerprint = webrtc::SSLFingerprint::CreateUniqueFromRfc4572(initialSetup->fingerprints[0].hash, initialSetup->fingerprints[0].fingerprint);
+                fingerprint = webrtc::SSLFingerprint::CreateFromRfc4572(initialSetup->fingerprints[0].hash, initialSetup->fingerprints[0].fingerprint);
                 sslSetup = initialSetup->fingerprints[0].setup;
             }
 
@@ -2636,9 +2637,9 @@ InstanceV2Impl::InstanceV2Impl(Descriptor &&descriptor) {
         _logSink = std::make_unique<LogSinkImpl>(descriptor.config.logPath);
     }
     configureDebugLogging(webrtc::LS_VERBOSE);
-    webrtc::LogMessage::SetLogToStderr(false);
+    setCallLogToStderr(false);
     if (_logSink) {
-        webrtc::LogMessage::AddLogToStream(_logSink.get(), webrtc::LS_INFO);
+        addCallLogSink(_logSink.get(), webrtc::LS_INFO);
     }
     RTC_LOG(LS_INFO) << screenshare::callLogLine(descriptor.version);
 
@@ -2652,7 +2653,7 @@ InstanceV2Impl::InstanceV2Impl(Descriptor &&descriptor) {
 }
 
 InstanceV2Impl::~InstanceV2Impl() {
-    webrtc::LogMessage::RemoveLogToStream(_logSink.get());
+    removeCallLogSink(_logSink.get());
 }
 
 void InstanceV2Impl::receiveSignalingData(const std::vector<uint8_t> &data) {

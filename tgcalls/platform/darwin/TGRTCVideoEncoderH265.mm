@@ -135,23 +135,6 @@ bool CopyVideoFrameToPixelBuffer(id<RTCI420Buffer> frameBuffer,
   return true;
 }
 
-CVPixelBufferRef CreatePixelBuffer(CVPixelBufferPoolRef pixel_buffer_pool) {
-  if (!pixel_buffer_pool) {
-    RTC_LOG(LS_ERROR) << "Failed to get pixel buffer pool.";
-    return nullptr;
-  }
-  CVPixelBufferRef pixel_buffer;
-  CVReturn ret = CVPixelBufferPoolCreatePixelBuffer(nullptr, pixel_buffer_pool,
-                                                    &pixel_buffer);
-  if (ret != kCVReturnSuccess) {
-    RTC_LOG(LS_ERROR) << "Failed to create pixel buffer: " << ret;
-    // We probably want to drop frames here, since failure probably means
-    // that the pool is empty.
-    return nullptr;
-  }
-  return pixel_buffer;
-}
-
 // This is the callback function that VideoToolbox calls when encode is
 // complete. From inspection this happens on its own queue.
 void compressionOutputCallback(void* encoder,
@@ -219,7 +202,7 @@ void compressionOutputCallback(void* encoder,
 - (instancetype)initWithCodecInfo:(RTCVideoCodecInfo*)codecInfo {
   if (self = [super init]) {
     _codecInfo = codecInfo;
-    _bitrateAdjuster.reset(new webrtc::BitrateAdjuster(.5, .95));
+    _bitrateAdjuster.reset(new webrtc::BitrateAdjuster(webrtc::Clock::GetRealTimeClock(), .5, .95));
     RTC_CHECK([codecInfo.name isEqualToString:@"H265"]);
   }
   return self;

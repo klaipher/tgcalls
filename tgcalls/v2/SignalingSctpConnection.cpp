@@ -3,6 +3,7 @@
 #define _LIBCPP_HARDENING_MODE _LIBCPP_HARDENING_MODE_EXTENSIVE
 
 #include "v2/SignalingSctpConnection.h"
+#include <span>
 
 #include "api/environment/environment_factory.h"
 #include "api/priority.h"
@@ -383,7 +384,7 @@ void SignalingSctpConnection::OnReadyToSend() {
         params.ordered = true;
 
         webrtc::CopyOnWriteBuffer payload;
-        payload.AppendData(data.data(), data.size());
+        payload.Append(std::span(data.data(), data.size()));
 
         webrtc::RTCError sendError = _sctpTransport->SendData(0, params, payload);
 
@@ -485,7 +486,7 @@ void SignalingSctpConnection::send(const std::vector<uint8_t> &data) {
             params.ordered = true;
             
             webrtc::CopyOnWriteBuffer payload;
-            payload.AppendData(data.data(), data.size());
+            payload.Append(std::span(data.data(), data.size()));
             
             webrtc::RTCError sendError = _sctpTransport->SendData(0, params, payload);
             

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "absl/strings/match.h"
+#include "api/video/resolution.h"
 #include "api/video_codecs/video_encoder.h"
 #include "media/base/media_constants.h"
 #include "modules/video_coding/include/video_error_codes.h"
@@ -126,8 +127,9 @@ public:
     }
 
     CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format,
-                                   std::optional<std::string> scalabilityMode) const override {
-        return _inner->QueryCodecSupport(format, scalabilityMode);
+                                   std::optional<std::string> scalabilityMode,
+                                   std::optional<webrtc::Resolution> resolution) const override {
+        return _inner->QueryCodecSupport(format, scalabilityMode, resolution);
     }
 
     std::unique_ptr<webrtc::VideoEncoder> Create(const webrtc::Environment &env, const webrtc::SdpVideoFormat &format) override {

@@ -1,6 +1,7 @@
 #if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")
 #include "CallsRemoteAudio.hpp"
 #endif
+#include <span>
 #include "BoundedHistory.h"
 #include "GroupInstanceCustomImpl.h"
 
@@ -898,12 +899,12 @@ public:
     }
 
     // Analysis (not changing) of the render signal.
-    virtual void AnalyzeRenderAudio(webrtc::ArrayView<const float> render_audio) override {
+    virtual void AnalyzeRenderAudio(std::span<const float> render_audio) override {
     }
 
     // Analysis (not changing) of the capture signal.
     virtual void AnalyzeCaptureAudio(
-                                     webrtc::ArrayView<const float> capture_audio) override {
+                                     std::span<const float> capture_audio) override {
     }
 
     // Collect current metrics from the echo detector.
@@ -3012,7 +3013,7 @@ public:
 
             std::unique_ptr<webrtc::SSLFingerprint> fingerprint;
             if (parsedTransport.fingerprints.size() != 0) {
-                fingerprint = webrtc::SSLFingerprint::CreateUniqueFromRfc4572(parsedTransport.fingerprints[0].hash, parsedTransport.fingerprints[0].fingerprint);
+                fingerprint = webrtc::SSLFingerprint::CreateFromRfc4572(parsedTransport.fingerprints[0].hash, parsedTransport.fingerprints[0].fingerprint);
             }
 
             networkManager->setRemoteParams(remoteIceParameters, iceCandidates, fingerprint.get());
@@ -3678,14 +3679,14 @@ GroupInstanceCustomImpl::GroupInstanceCustomImpl(GroupInstanceDescriptor &&descr
         _logSink = std::make_unique<LogSinkImpl>(descriptor.config.logPath);
     }
 #if DEBUG
-    webrtc::LogMessage::SetLogToStderr(descriptor.config.need_log);
+    setCallLogToStderr(descriptor.config.need_log);
     webrtc::LogMessage::LogToDebug(webrtc::LS_INFO);
 #else
-    webrtc::LogMessage::SetLogToStderr(false);
+    setCallLogToStderr(false);
     webrtc::LogMessage::LogToDebug(webrtc::LS_NONE);
 #endif
     if (_logSink) {
-        webrtc::LogMessage::AddLogToStream(_logSink.get(), webrtc::LS_INFO);
+        addCallLogSink(_logSink.get(), webrtc::LS_INFO);
     }
 
     _threads = descriptor.threads;
@@ -3699,7 +3700,7 @@ GroupInstanceCustomImpl::GroupInstanceCustomImpl(GroupInstanceDescriptor &&descr
 
 GroupInstanceCustomImpl::~GroupInstanceCustomImpl() {
     if (_logSink) {
-        webrtc::LogMessage::RemoveLogToStream(_logSink.get());
+        removeCallLogSink(_logSink.get());
     }
     _internal.reset();
 

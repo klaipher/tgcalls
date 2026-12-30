@@ -380,7 +380,7 @@ webrtc::TransportDescription SignalingTranslator::makeRemoteTransportDescription
     transportDescription.ice_mode = webrtc::ICEMODE_FULL;
 
     if (!_remoteSetup->fingerprints.empty()) {
-        auto fingerprint = webrtc::SSLFingerprint::CreateUniqueFromRfc4572(
+        auto fingerprint = webrtc::SSLFingerprint::CreateFromRfc4572(
             _remoteSetup->fingerprints[0].hash, _remoteSetup->fingerprints[0].fingerprint);
         if (fingerprint) {
             transportDescription.identity_fingerprint = std::move(fingerprint);

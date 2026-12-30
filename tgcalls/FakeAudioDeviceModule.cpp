@@ -1,4 +1,5 @@
 #include "FakeAudioDeviceModule.h"
+#include <optional>
 
 #include "api/scoped_refptr.h"
 #include "modules/audio_device/include/audio_device_default.h"
@@ -232,7 +233,7 @@ private:
        uint32_t new_mic_level;
        audio_callback_->RecordedDataIsAvailable(frame.audio_samples,
          frame.num_samples, frame.bytes_per_sample, frame.num_channels,
-         frame.samples_per_sec, 0, 0, 0, false, new_mic_level);
+         frame.samples_per_sec, 0, 0, 0, false, new_mic_level, std::nullopt);
     }
 
     int32_t wait_for_us = -1;

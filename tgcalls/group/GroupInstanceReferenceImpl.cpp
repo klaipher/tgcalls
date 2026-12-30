@@ -1074,7 +1074,7 @@ public:
                 // RtpSenderBase stores the transformer and re-applies it from
                 // SetSsrc, so installing before negotiation is fine.
                 auto myAudioLevelAndSpeech = _myAudioLevelAndSpeech;
-                _outgoingAudioTransceiver->sender()->SetEncoderToPacketizerFrameTransformer(
+                _outgoingAudioTransceiver->sender()->SetFrameTransformer(
                     webrtc::make_ref_counted<FrameTransformer>(
                         true, _e2eEncryptDecrypt, int64_t(), _payloadTypeMapping,
                         [myAudioLevelAndSpeech]() -> std::pair<uint8_t, bool> {
@@ -1109,7 +1109,7 @@ public:
                     // WebRtcVideoSendChannel's send_streams_ is keyed by
                     // StreamParams::first_ssrc() only, and FrameTransformer routes
                     // per-layer sinks through _sinkCallbackBySsrc.
-                    _outgoingVideoTransceiver->sender()->SetEncoderToPacketizerFrameTransformer(
+                    _outgoingVideoTransceiver->sender()->SetFrameTransformer(
                         webrtc::make_ref_counted<FrameTransformer>(
                             true, _e2eEncryptDecrypt, int64_t(), _payloadTypeMapping,
                             nullptr, nullptr));
@@ -1545,7 +1545,7 @@ public:
 
         if (!_remoteTransport.fingerprints.empty()) {
             auto& fp = _remoteTransport.fingerprints[0];
-            auto fingerprint = webrtc::SSLFingerprint::CreateUniqueFromRfc4572(fp.hash, fp.fingerprint);
+            auto fingerprint = webrtc::SSLFingerprint::CreateFromRfc4572(fp.hash, fp.fingerprint);
             if (fingerprint) {
                 transportDesc.identity_fingerprint = std::move(fingerprint);
             }
@@ -2347,7 +2347,7 @@ public:
                 // Runs after the loop above registered this endpoint's SSRCs, so
                 // the resolver already has the userId before the first frame.
                 auto userIds = _userIds;
-                ep.transceiver->receiver()->SetDepacketizerToDecoderFrameTransformer(
+                ep.transceiver->receiver()->SetFrameTransformer(
                     webrtc::make_ref_counted<FrameTransformer>(
                         false, _e2eEncryptDecrypt,
                         [userIds](uint32_t frameSsrc) -> int64_t {
@@ -2542,7 +2542,7 @@ private:
                             webrtc::make_ref_counted<GRPerReceiverAudioTransformer>(info.audioArrived);
                     }
                     info.transceiver->receiver()
-                        ->SetDepacketizerToDecoderFrameTransformer(info.perReceiverTransformer);
+                        ->SetFrameTransformer(info.perReceiverTransformer);
                     RTC_LOG(LS_WARNING) << "GroupRef: Added recvonly transceiver for SSRC " << ssrc
                                         << " perRecvTransformer=" << info.perReceiverTransformer.get()
                                         << " receiver=" << info.transceiver->receiver().get();
@@ -3403,13 +3403,13 @@ GroupInstanceReferenceImpl::GroupInstanceReferenceImpl(GroupInstanceDescriptor &
     }
 #if defined(NDEBUG) && defined(WEBRTC_IOS)
     // Nobody reads an iOS app's stderr in release; each line costs a write and an fflush.
-    webrtc::LogMessage::SetLogToStderr(false);
+    setCallLogToStderr(false);
 #else
-    webrtc::LogMessage::SetLogToStderr(descriptor.config.need_log);
+    setCallLogToStderr(descriptor.config.need_log);
 #endif
     configureDebugLogging(webrtc::LS_INFO);
     if (_logSink) {
-        webrtc::LogMessage::AddLogToStream(_logSink.get(), webrtc::LS_INFO);
+        addCallLogSink(_logSink.get(), webrtc::LS_INFO);
     }
 
     _threads = descriptor.threads;
@@ -3424,7 +3424,7 @@ GroupInstanceReferenceImpl::GroupInstanceReferenceImpl(GroupInstanceDescriptor &
 
 GroupInstanceReferenceImpl::~GroupInstanceReferenceImpl() {
     if (_logSink) {
-        webrtc::LogMessage::RemoveLogToStream(_logSink.get());
+        removeCallLogSink(_logSink.get());
     }
     _internal.reset();
     _threads->getMediaThread()->BlockingCall([] {});

@@ -1,6 +1,7 @@
 #if defined(WEBRTC_MAC) && __has_include("CallsRemoteAudio.hpp")
 #include "CallsRemoteAudio.hpp"
 #endif
+#include <span>
 #include "BoundedHistory.h"
 #include "CallsRuntimeSwitches.h"
 #include "CallLogRedaction.h"
@@ -1073,7 +1074,7 @@ public:
             switch (_signalingProtocolVersion) {
                 case SignalingProtocolVersion::V1: {
                     webrtc::CopyOnWriteBuffer message;
-                    message.AppendData(data.data(), data.size());
+                    message.Append(std::span(data.data(), data.size()));
 
                     commitSendSignalingMessage(_signalingEncryptedConnection->prepareForSendingRawMessage(message, true));
 
@@ -2569,9 +2570,9 @@ InstanceV2ReferenceImpl::InstanceV2ReferenceImpl(Descriptor &&descriptor) {
         _logSink = std::make_unique<LogSinkImpl>(descriptor.config.logPath);
     }
     configureDebugLogging(webrtc::LS_INFO);
-    webrtc::LogMessage::SetLogToStderr(false);
+    setCallLogToStderr(false);
     if (_logSink) {
-        webrtc::LogMessage::AddLogToStream(_logSink.get(), webrtc::LS_INFO);
+        addCallLogSink(_logSink.get(), webrtc::LS_INFO);
     }
     RTC_LOG(LS_INFO) << screenshare::callLogLine(descriptor.version);
 
@@ -2586,7 +2587,7 @@ InstanceV2ReferenceImpl::InstanceV2ReferenceImpl(Descriptor &&descriptor) {
 }
 
 InstanceV2ReferenceImpl::~InstanceV2ReferenceImpl() {
-    webrtc::LogMessage::RemoveLogToStream(_logSink.get());
+    removeCallLogSink(_logSink.get());
 }
 
 void InstanceV2ReferenceImpl::receiveSignalingData(const std::vector<uint8_t> &data) {

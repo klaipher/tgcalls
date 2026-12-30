@@ -7,6 +7,15 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **No deprecated calls left** (2026-12-30), so the apps need no deprecation exception for this tree.
+  - Spans for `CopyOnWriteBuffer` and `ArrayView`, `CreateUninitializedWithSize`, `CreateFromRfc4572`,
+    `SetFrameTransformer`, the sample buffer layer's renderer, the recorded-audio overload with a capture time.
+  - The video codec factories override the three-argument `QueryCodecSupport`, the one WebRTC's engine asks. Their
+    two-argument overrides were no longer consulted, so their AV1 answers take effect again.
+  - Call log sinks keep `AddLogToStream`/`RemoveLogToStream`/`SetLogToStderr` in `LogSinkImpl.h` under a pragma:
+    `LoggingConfig` cannot add or remove a sink after the first log line.
+  - Host tests use `test::RunLoop` (`//third-party/webrtc:run_loop`) instead of `AutoThread`.
+  - Also: initialiser orders match declarations, an unused function and field are gone, `PROTO_DTLS` is named in a switch.
 - **Bridge headers say which pointers can be nil and how long buffers are** (2026-12-30).
   - `ios/` and `macos/PublicHeaders/TgVoipWebrtc/{BroadcastMediaC,BroadcastAudioCoreC}.h`: `__sized_by`/`__counted_by` and
     noescape, so Swift gets overloads that take spans; the bytes of a part may be nil when empty. Mac `LibYuvBinding.h` is annotated.

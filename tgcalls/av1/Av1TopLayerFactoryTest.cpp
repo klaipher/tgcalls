@@ -252,11 +252,11 @@ void TestEveryStreamIsAv1() {
 void TestAv1SupportsL1T1AndL1T3() {
     auto setup = MakeSetup(true);
     setup->av1TopLayer->setLayers(tgcalls::GroupAv1ScreencastLayers::Every);
-    CHECK_TRUE(setup->factory->QueryCodecSupport(tgcalls::groupAv1VideoFormat(), std::string("L1T1")).is_supported);
-    CHECK_TRUE(setup->factory->QueryCodecSupport(tgcalls::groupAv1VideoFormat(), std::string("L1T3")).is_supported);
-    CHECK_TRUE(!setup->factory->QueryCodecSupport(tgcalls::groupAv1VideoFormat(), std::string("L1T2")).is_supported);
-    CHECK_TRUE(!setup->factory->QueryCodecSupport(tgcalls::groupAv1VideoFormat(), std::string("L2T1")).is_supported);
-    CHECK_TRUE(setup->factory->QueryCodecSupport(tgcalls::groupAv1VideoFormat(), std::nullopt).is_supported);
+    CHECK_TRUE(setup->factory->QueryCodecSupport(tgcalls::groupAv1VideoFormat(), std::string("L1T1"), std::nullopt).is_supported);
+    CHECK_TRUE(setup->factory->QueryCodecSupport(tgcalls::groupAv1VideoFormat(), std::string("L1T3"), std::nullopt).is_supported);
+    CHECK_TRUE(!setup->factory->QueryCodecSupport(tgcalls::groupAv1VideoFormat(), std::string("L1T2"), std::nullopt).is_supported);
+    CHECK_TRUE(!setup->factory->QueryCodecSupport(tgcalls::groupAv1VideoFormat(), std::string("L2T1"), std::nullopt).is_supported);
+    CHECK_TRUE(setup->factory->QueryCodecSupport(tgcalls::groupAv1VideoFormat(), std::nullopt, std::nullopt).is_supported);
 }
 
 // The AV1 format the factory lists names L1T1 and L1T3: PeerConnection's sender (GroupInstanceReferenceImpl) checks a

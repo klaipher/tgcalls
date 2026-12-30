@@ -255,3 +255,8 @@ First version, assembled from commit subjects and the iOS repository's `docs/sub
 - What: `json11::Json::int_value()` clamps to `int`'s range; `Signaling.cpp` converts numbers with a saturating helper; `gunzipData` refuses a stream that does not reach its end; the reflector's framing and the broadcast parsers read through spans and limits.
 - Where: `tgcalls/third-party/json11.cpp`, `tgcalls/v2/{Signaling,RawTcpSocket,ReflectorPort}.cpp`, `tgcalls/v2wasm/CallCoreHost.cpp`, `tgcalls/utils/gzip.cpp`, `macos/Sources/Broadcast{Media,Audio}/`, `{ios,macos}/Sources/OngoingCallThreadLocalContext.mm`.
 - Upstream: no. Sync: keep ours when one of these files is taken from upstream.
+
+### Current WebRTC interfaces (2026-12-30)
+- What: no deprecated call in the compiled sources; codec factories override `QueryCodecSupport` with the resolution.
+- Why: Nanogram builds this tree with deprecations as errors.
+- Upstream: upstream moves the same calls over time; take its side on conflict, keep `LogSinkImpl.h`'s helpers.

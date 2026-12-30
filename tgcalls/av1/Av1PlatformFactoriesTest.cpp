@@ -200,7 +200,8 @@ public:
     std::vector<webrtc::SdpVideoFormat> GetSupportedFormats() const override {
         return {webrtc::SdpVideoFormat("H265")};
     }
-    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, bool referenceScaling) const override {
+    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, bool referenceScaling,
+                                   std::optional<webrtc::Resolution> resolution) const override {
         queried.push_back(format);
         return CodecSupport();
     }
@@ -225,7 +226,7 @@ void TestSdpDefaultsDecoderGetsItsOwnFormat() {
     CHECK_TRUE(Param(listed[0].parameters, "level-id") == "93");
     CHECK_TRUE(Param(listed[0].parameters, "tx-mode") == "SRST");
     factory->Create(webrtc::CreateEnvironment(), listed[0]);
-    factory->QueryCodecSupport(listed[0], false);
+    factory->QueryCodecSupport(listed[0], false, std::nullopt);
     CHECK_TRUE(recorder->created.size() == 1 && recorder->created[0].parameters.empty());
     CHECK_TRUE(recorder->queried.size() == 1 && recorder->queried[0].parameters.empty());
 }
@@ -237,7 +238,8 @@ public:
         return {webrtc::SdpVideoFormat("H265")};
     }
     CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format,
-                                   std::optional<std::string> scalabilityMode) const override {
+                                   std::optional<std::string> scalabilityMode,
+                                   std::optional<webrtc::Resolution> resolution) const override {
         queried.push_back(format);
         return CodecSupport();
     }
@@ -260,7 +262,7 @@ void TestInnerFactoryGetsItsOwnFormat() {
     }
     CHECK_TRUE(Param(listed[0].parameters, "level-id") == "93");
     factory->Create(webrtc::CreateEnvironment(), listed[0]);
-    factory->QueryCodecSupport(listed[0], std::nullopt);
+    factory->QueryCodecSupport(listed[0], std::nullopt, std::nullopt);
     CHECK_TRUE(recorder->created.size() == 1 && recorder->created[0].parameters.empty());
     CHECK_TRUE(recorder->queried.size() == 1 && recorder->queried[0].parameters.empty());
 }

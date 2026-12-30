@@ -96,7 +96,9 @@ private:
     std::function<void(GroupLevelValue const &)> _updated;
     std::shared_ptr<NoiseSuppressionConfiguration> _noiseSuppressionConfiguration;
 
+#if TGCALLS_GROUP_RNNOISE
     DenoiseState *_denoiseState = nullptr;
+#endif
     std::unique_ptr<webrtc::PushSincResampler> _toProcessingRate;
     std::unique_ptr<webrtc::PushSincResampler> _fromProcessingRate;
     size_t _resamplerCaptureFrames = 0;

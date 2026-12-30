@@ -3,6 +3,7 @@
 #define _LIBCPP_HARDENING_MODE _LIBCPP_HARDENING_MODE_EXTENSIVE
 
 #include "EncryptedConnection.h"
+#include <span>
 
 #include "CryptoHelper.h"
 #include "rtc_base/logging.h"
@@ -42,7 +43,7 @@ static constexpr uint8_t kCustomId = uint8_t(127);
 
 void AppendSeq(webrtc::CopyOnWriteBuffer &buffer, uint32_t seq) {
     const auto bytes = webrtc::HostToNetwork32(seq);
-    buffer.AppendData(reinterpret_cast<const char*>(&bytes), sizeof(bytes));
+    buffer.Append(std::span(reinterpret_cast<const uint8_t*>(&bytes), sizeof(bytes)));
 }
 
 void WriteSeq(void *bytes, uint32_t seq) {
@@ -85,7 +86,7 @@ webrtc::CopyOnWriteBuffer SerializeRawMessageWithSeq(
     writer.Write(std::span<const uint8_t>((const uint8_t *)message.data(), message.size()));
 
     auto result = webrtc::CopyOnWriteBuffer();
-    result.AppendData(writer.Data(), writer.Length());
+    result.Append(std::span(writer.Data(), writer.Length()));
 
     return result;
 }
@@ -110,14 +111,14 @@ std::optional<webrtc::CopyOnWriteBuffer> EncryptedConnection::encryptRawPacket(w
     writer.WriteUInt32(seq);
 
     auto result = webrtc::CopyOnWriteBuffer();
-    result.AppendData(writer.Data(), writer.Length());
+    result.Append(std::span(writer.Data(), writer.Length()));
 
-    result.AppendData(buffer);
+    result.Append(buffer);
 
     auto encryptedPacket = encryptPrepared(result);
 
     webrtc::CopyOnWriteBuffer encryptedBuffer;
-    encryptedBuffer.AppendData(encryptedPacket.bytes.data(), encryptedPacket.bytes.size());
+    encryptedBuffer.Append(std::span(encryptedPacket.bytes.data(), encryptedPacket.bytes.size()));
     return encryptedBuffer;
 }
 
@@ -134,7 +135,7 @@ std::optional<webrtc::CopyOnWriteBuffer> EncryptedConnection::decryptRawPacket(w
 
     auto aesKeyIv = PrepareAesKeyIv(key, msgKey, x);
 
-    auto decryptionBuffer = webrtc::Buffer(dataSize);
+    auto decryptionBuffer = webrtc::Buffer::CreateUninitializedWithSize(dataSize);
     AesProcessCtr(
         MemorySpan{ encryptedData, dataSize },
         decryptionBuffer.data(),
@@ -155,7 +156,7 @@ std::optional<webrtc::CopyOnWriteBuffer> EncryptedConnection::decryptRawPacket(w
     }
 
     webrtc::CopyOnWriteBuffer resultBuffer;
-    resultBuffer.AppendData(decryptionBuffer.data() + 4, decryptionBuffer.size() - 4);
+    resultBuffer.Append(std::span(decryptionBuffer.data() + 4, decryptionBuffer.size() - 4));
     return resultBuffer;
 }
 
@@ -165,7 +166,7 @@ std::optional<webrtc::CopyOnWriteBuffer> EncryptedConnection::encryptFullPlainte
     }
     auto encryptedPacket = encryptPrepared(packet);
     webrtc::CopyOnWriteBuffer encryptedBuffer;
-    encryptedBuffer.AppendData(encryptedPacket.bytes.data(), encryptedPacket.bytes.size());
+    encryptedBuffer.Append(std::span(encryptedPacket.bytes.data(), encryptedPacket.bytes.size()));
     return encryptedBuffer;
 }
 
@@ -182,7 +183,7 @@ std::optional<webrtc::CopyOnWriteBuffer> EncryptedConnection::decryptFullPlainte
 
     auto aesKeyIv = PrepareAesKeyIv(key, msgKey, x);
 
-    auto decryptionBuffer = webrtc::Buffer(dataSize);
+    auto decryptionBuffer = webrtc::Buffer::CreateUninitializedWithSize(dataSize);
     AesProcessCtr(
         MemorySpan{ encryptedData, dataSize },
         decryptionBuffer.data(),
@@ -203,7 +204,7 @@ std::optional<webrtc::CopyOnWriteBuffer> EncryptedConnection::decryptFullPlainte
     }
 
     webrtc::CopyOnWriteBuffer resultBuffer;
-    resultBuffer.AppendData(decryptionBuffer.data(), decryptionBuffer.size());
+    resultBuffer.Append(std::span(decryptionBuffer.data(), decryptionBuffer.size()));
     return resultBuffer;
 }
 
@@ -345,7 +346,7 @@ void EncryptedConnection::appendAcksToSend(webrtc::CopyOnWriteBuffer &buffer) {
             << "Add ACK#" << CounterFromSeq(*i);
 
         AppendSeq(buffer, *i);
-        buffer.AppendData(&kAckId, 1);
+        buffer.Append(std::span(&kAckId, 1));
         ++i;
     }
     _acksToSendSeqs.erase(_acksToSendSeqs.begin(), i);
@@ -391,7 +392,7 @@ void EncryptedConnection::appendAdditionalMessages(webrtc::CopyOnWriteBuffer &bu
         } else if (enoughSpaceInPacket(buffer, resending.data.size())) {
             RTC_LOG(LS_INFO) << logHeader()
                 << "Add RESEND:type" << type << "#" << counter;
-            buffer.AppendData(resending.data);
+            buffer.Append(resending.data);
             resending.lastSent = now;
         } else {
             RTC_LOG(LS_INFO) << logHeader()
@@ -471,7 +472,7 @@ auto EncryptedConnection::handleIncomingPacket(const char *bytes, size_t size)
 
     auto aesKeyIv = PrepareAesKeyIv(key, msgKey, x);
 
-    auto decryptionBuffer = webrtc::Buffer(dataSize);
+    auto decryptionBuffer = webrtc::Buffer::CreateUninitializedWithSize(dataSize);
     AesProcessCtr(
         MemorySpan{ encryptedData, dataSize },
         decryptionBuffer.data(),
@@ -506,7 +507,7 @@ std::optional<EncryptedConnection::DecryptedRawPacket> EncryptedConnection::hand
 
     auto aesKeyIv = PrepareAesKeyIv(key, msgKey, x);
 
-    auto decryptionBuffer = webrtc::Buffer(dataSize);
+    auto decryptionBuffer = webrtc::Buffer::CreateUninitializedWithSize(dataSize);
     AesProcessCtr(
         MemorySpan{ encryptedData, dataSize },
         decryptionBuffer.data(),
@@ -541,7 +542,7 @@ auto EncryptedConnection::processPacket(
     const auto packetCounter = CounterFromSeq(packetSeq);
     auto currentSeq = packetSeq;
     auto currentCounter = CounterFromSeq(currentSeq);
-    webrtc::ByteBufferReader reader(webrtc::ArrayView<const uint8_t>(
+    webrtc::ByteBufferReader reader(std::span<const uint8_t>(
         reinterpret_cast<const uint8_t *>(fullBuffer.data() + 4), // Skip seq.
         fullBuffer.size() - 4));
 
@@ -630,7 +631,7 @@ auto EncryptedConnection::processRawPacket(
     const auto packetCounter = CounterFromSeq(packetSeq);
     auto currentSeq = packetSeq;
     auto currentCounter = CounterFromSeq(currentSeq);
-    webrtc::ByteBufferReader reader(webrtc::ArrayView<const uint8_t>(
+    webrtc::ByteBufferReader reader(std::span<const uint8_t>(
         reinterpret_cast<const uint8_t *>(fullBuffer.data() + 4), // Skip seq.
         fullBuffer.size() - 4));
 

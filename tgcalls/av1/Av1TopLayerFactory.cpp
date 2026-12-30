@@ -5,6 +5,7 @@
 #include "group/GroupVideoPayloadTypes.h"
 
 #include "absl/strings/match.h"
+#include "api/video/resolution.h"
 #include "api/video_codecs/scalability_mode.h"
 #include "media/base/media_constants.h"
 #include "modules/video_coding/include/video_error_codes.h"
@@ -256,13 +257,14 @@ public:
     // WebRTC replaces a scalability mode the factory does not support by its default, L1T2
     // (FallbackToDefaultScalabilityModeIfNotSupported); AV1 takes L1T1 and L1T3, what SvtAv1Encoder encodes (Every
     // sets L1T3 on each encoding). The rest is `inner`'s answer.
-    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, std::optional<std::string> scalabilityMode) const override {
+    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, std::optional<std::string> scalabilityMode,
+                                   std::optional<webrtc::Resolution> resolution) const override {
         if (absl::EqualsIgnoreCase(format.name, webrtc::kAv1CodecName)) {
             CodecSupport support;
             support.is_supported = !scalabilityMode || *scalabilityMode == "L1T1" || *scalabilityMode == "L1T3";
             return support;
         }
-        return _inner->QueryCodecSupport(format, scalabilityMode);
+        return _inner->QueryCodecSupport(format, scalabilityMode, resolution);
     }
 
     std::unique_ptr<EncoderSelectorInterface> GetEncoderSelector() const override {

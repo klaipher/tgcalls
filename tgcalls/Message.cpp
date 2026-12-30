@@ -3,6 +3,7 @@
 #define _LIBCPP_HARDENING_MODE _LIBCPP_HARDENING_MODE_EXTENSIVE
 
 #include "Message.h"
+#include <span>
 
 #include "rtc_base/byte_buffer.h"
 #include "api/array_view.h"
@@ -209,7 +210,7 @@ bool Deserialize(webrtc::CopyOnWriteBuffer &to, webrtc::ByteBufferReader &from, 
 			return false;
 		}
 	}
-	to.AppendData(from.Data(), length);
+	to.Append(std::span(from.Data(), length));
 	from.Consume(length);
 	return true;
 }
@@ -360,7 +361,7 @@ webrtc::CopyOnWriteBuffer SerializeMessageWithSeq(
 	}, message.data);
 
 	auto result = webrtc::CopyOnWriteBuffer();
-	result.AppendData(writer.Data(), writer.Length());
+	result.Append(std::span(writer.Data(), writer.Length()));
 
 	return result;
 }
@@ -396,7 +397,7 @@ std::optional<webrtc::CopyOnWriteBuffer> DeserializeRawMessage(
 
     webrtc::CopyOnWriteBuffer result;
     result.SetSize(length);
-    if (!reader.ReadBytes(webrtc::ArrayView<uint8_t>((uint8_t *)result.MutableData(), result.size()))) {
+    if (!reader.ReadBytes(std::span<uint8_t>((uint8_t *)result.MutableData(), result.size()))) {
         return std::nullopt;
     }
 

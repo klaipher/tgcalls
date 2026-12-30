@@ -27,6 +27,7 @@
 #include "pc/channel.h"
 #include "pc/media_factory.h"
 #include "rtc_base/thread.h"
+#include "test/run_loop.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -93,7 +94,7 @@ private:
 };
 
 void TestEngineIsTerminatedOnTheWorkerBeforeItIsDestroyed() {
-    webrtc::AutoThread signalingThread;
+    webrtc::test::RunLoop signalingLoop;
     std::unique_ptr<webrtc::Thread> workerThread = webrtc::Thread::Create();
     std::unique_ptr<webrtc::Thread> networkThread = webrtc::Thread::CreateWithSocketServer();
     workerThread->Start();
@@ -118,7 +119,7 @@ void TestEngineIsTerminatedOnTheWorkerBeforeItIsDestroyed() {
 // the opposite of what the engine's Init left (noise suppression is off by default under WEBRTC_IOS and on elsewhere),
 // on one thread for worker and network, as tgcalls runs them (StaticThreads).
 void TestVoiceChannelOptionsReachTheAudioProcessing() {
-    webrtc::AutoThread signalingThread;
+    webrtc::test::RunLoop signalingLoop;
     std::unique_ptr<webrtc::Thread> thread = webrtc::Thread::CreateWithSocketServer();
     thread->Start();
 

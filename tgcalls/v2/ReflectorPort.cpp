@@ -41,7 +41,7 @@ webrtc::CopyOnWriteBuffer parseHex(std::string const &string) {
     for (size_t i = 0; i < string.length(); i += 2) {
         std::string byteString = string.substr(i, 2);
         char byte = (char)strtol(byteString.c_str(), NULL, 16);
-        result.AppendData(&byte, 1);
+        result.Append(std::span(reinterpret_cast<const uint8_t*>(&byte), 1));
     }
     
     return result;
@@ -172,14 +172,14 @@ resolve_remote_candidate_ip_(resolveRemoteCandidateIp) {
     
     auto rawPeerTag = parseHex(args.config->credentials.password);
     if (rawPeerTag.size() == 16) {
-        peer_tag_.AppendData(rawPeerTag.data(), rawPeerTag.size() - 4);
+        peer_tag_.Append(std::span(rawPeerTag.data(), rawPeerTag.size() - 4));
     } else {
         for (int i = 0; i < 16; i++) {
             uint8_t zero = 0;
-            peer_tag_.AppendData(&zero, 1);
+            peer_tag_.Append(std::span(&zero, 1));
         }
     }
-    peer_tag_.AppendData((uint8_t *)&randomTag_, 4);
+    peer_tag_.Append(std::span((uint8_t *)&randomTag_, 4));
 }
 
 ReflectorPort::ReflectorPort(webrtc::CreateRelayPortArgs args,
@@ -217,14 +217,14 @@ resolve_remote_candidate_ip_(resolveRemoteCandidateIp) {
     
     auto rawPeerTag = parseHex(args.config->credentials.password);
     if (rawPeerTag.size() == 16) {
-        peer_tag_.AppendData(rawPeerTag.data(), rawPeerTag.size() - 4);
+        peer_tag_.Append(std::span(rawPeerTag.data(), rawPeerTag.size() - 4));
     } else {
         for (int i = 0; i < 16; i++) {
             uint8_t zero = 0;
-            peer_tag_.AppendData(&zero, 1);
+            peer_tag_.Append(std::span(&zero, 1));
         }
     }
-    peer_tag_.AppendData((uint8_t *)&randomTag_, 4);
+    peer_tag_.Append(std::span((uint8_t *)&randomTag_, 4));
 }
 
 ReflectorPort::~ReflectorPort() {
@@ -651,8 +651,8 @@ int ReflectorPort::SendTo(std::span<const uint8_t> payloadData,
         resolved_peer_tags_by_hostname_.insert(std::make_pair(syntheticHostname, resolvedPeerTag));
     }
     
-    targetPeerTag.AppendData(peer_tag_.data(), peer_tag_.size() - 4);
-    targetPeerTag.AppendData((uint8_t *)&resolvedPeerTag, 4);
+    targetPeerTag.Append(std::span(peer_tag_.data(), peer_tag_.size() - 4));
+    targetPeerTag.Append(std::span((uint8_t *)&resolvedPeerTag, 4));
     
     webrtc::ByteBufferWriter bufferWriter;
     bufferWriter.Write(std::span<const uint8_t>((const uint8_t *)targetPeerTag.data(), targetPeerTag.size()));
@@ -939,6 +939,7 @@ std::string ReflectorPort::ReconstructedServerUrl(bool use_hostname) {
             transport = "udp";
             break;
         case webrtc::PROTO_TCP:
+        case webrtc::PROTO_DTLS:
             break;
     }
     webrtc::StringBuilder url;

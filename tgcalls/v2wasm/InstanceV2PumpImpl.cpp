@@ -11,9 +11,9 @@ InstanceV2PumpImpl::InstanceV2PumpImpl(Descriptor &&descriptor) {
         _logSink = std::make_unique<LogSinkImpl>(descriptor.config.logPath);
     }
     webrtc::LogMessage::LogToDebug(webrtc::LS_INFO);
-    webrtc::LogMessage::SetLogToStderr(false);
+    setCallLogToStderr(false);
     if (_logSink) {
-        webrtc::LogMessage::AddLogToStream(_logSink.get(), webrtc::LS_INFO);
+        addCallLogSink(_logSink.get(), webrtc::LS_INFO);
     }
 
     _threads = StaticThreads::getThreads();
@@ -26,7 +26,7 @@ InstanceV2PumpImpl::InstanceV2PumpImpl(Descriptor &&descriptor) {
 }
 
 InstanceV2PumpImpl::~InstanceV2PumpImpl() {
-    webrtc::LogMessage::RemoveLogToStream(_logSink.get());
+    removeCallLogSink(_logSink.get());
 }
 
 void InstanceV2PumpImpl::receiveSignalingData(const std::vector<uint8_t> &data) {

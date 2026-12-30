@@ -1,4 +1,5 @@
 #include "v2/MtProtoDtlsTransport.h"
+#include "LogSinkImpl.h"
 
 #include "EncryptedConnection.h"
 
@@ -14,6 +15,7 @@
 #include "rtc_base/ssl_identity.h"
 #include "rtc_base/thread.h"
 #include "system_wrappers/include/clock.h"
+#include "test/run_loop.h"
 
 #include <array>
 #include <cerrno>
@@ -201,7 +203,7 @@ void TestStateBecomesConnectedWhenIceWritable() {
     tgcalls::MtProtoDtlsTransport transport(wrap(&ice), outgoingKey(makeSharedKeyMaterial()));
 
     std::vector<webrtc::DtlsTransportState> published;
-    transport.SubscribeDtlsTransportState([&published](webrtc::DtlsTransportInternal *, webrtc::DtlsTransportState state) {
+    transport.SubscribeDtlsTransportState(&published, [&published](webrtc::DtlsTransportInternal *, webrtc::DtlsTransportState state) {
         published.push_back(state);
     });
 
@@ -454,7 +456,7 @@ struct ReadyToSendProbe {
 // wrong length would make RtpTransport read that stale ENOTCONN and drop
 // ready-to-send -> Call network DOWN -> pacer paused.
 void TestStaleEnotconnMustNotDropReadyToSendAfterSuccessfulSend() {
-    webrtc::AutoThread thread;
+    webrtc::test::RunLoop loop;
     const webrtc::Environment env = webrtc::CreateEnvironment();
     FakeIceTransport ice;
     tgcalls::MtProtoDtlsTransport transport(wrap(&ice), outgoingKey(makeSharedKeyMaterial()));
@@ -493,13 +495,13 @@ void TestStaleEnotconnMustNotDropReadyToSendAfterSuccessfulSend() {
 // kDtlsDecrypted ones. RTP must therefore surface as kSrtpEncrypted, or every
 // media packet is parsed (copy + CRC32c) and logged as an error.
 void TestReceivedRtpMustNotReachSctp() {
-    webrtc::AutoThread thread;
+    webrtc::test::RunLoop loop;
     const webrtc::Environment env = webrtc::CreateEnvironment();
     Pair pair;
 
     webrtc::RtpTransport rtpTransport(/*rtcp_mux_enabled=*/true, env.field_trials());
     rtpTransport.SetRtpPacketTransport(&pair.receiver);
-    webrtc::DcSctpTransport sctp(env, &thread, &pair.receiver);
+    webrtc::DcSctpTransport sctp(env, webrtc::Thread::Current(), &pair.receiver);
     webrtc::SctpOptions sctpOptions;
     sctpOptions.local_port = 5000;
     sctpOptions.remote_port = 5000;
@@ -510,7 +512,7 @@ void TestReceivedRtpMustNotReachSctp() {
     transportProbe.attach(&pair.receiver);
 
     CapturingLogSink sink;
-    webrtc::LogMessage::AddLogToStream(&sink, webrtc::LS_ERROR);
+    tgcalls::addCallLogSink(&sink, webrtc::LS_ERROR);
 
     const int kPackets = 50;
     for (int i = 0; i < kPackets; i++) {
@@ -518,7 +520,7 @@ void TestReceivedRtpMustNotReachSctp() {
         pair.send(std::string((const char *)rtp.data(), rtp.size()), webrtc::PF_SRTP_BYPASS);
     }
 
-    webrtc::LogMessage::RemoveLogToStream(&sink);
+    tgcalls::removeCallLogSink(&sink);
 
     int parseFailures = 0;
     for (const auto &line : sink.lines) {

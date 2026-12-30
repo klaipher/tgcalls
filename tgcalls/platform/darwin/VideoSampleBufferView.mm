@@ -421,14 +421,14 @@ static bool CopyNV12VideoFrameToNV12PixelBuffer(const webrtc::NV12BufferInterfac
             case webrtc::VideoFrameBuffer::Type::kI420A: {
                 CMSampleBufferRef sampleBuffer = [self createSampleBufferFromI420Buffer:frame->video_frame_buffer()->GetI420()];
                 if (sampleBuffer) {
-                    [layer enqueueSampleBuffer:sampleBuffer];
-                    [cloneLayer enqueueSampleBuffer:sampleBuffer];
+                    [layer.sampleBufferRenderer enqueueSampleBuffer:sampleBuffer];
+                    [cloneLayer.sampleBufferRenderer enqueueSampleBuffer:sampleBuffer];
 
-                    if ([layer status] == AVQueuedSampleBufferRenderingStatusFailed) {
-                        [layer flush];
+                    if ([layer.sampleBufferRenderer status] == AVQueuedSampleBufferRenderingStatusFailed) {
+                        [layer.sampleBufferRenderer flush];
                     }
-                    if ([cloneLayer status] == AVQueuedSampleBufferRenderingStatusFailed) {
-                        [cloneLayer flush];
+                    if ([cloneLayer.sampleBufferRenderer status] == AVQueuedSampleBufferRenderingStatusFailed) {
+                        [cloneLayer.sampleBufferRenderer flush];
                     }
 
                     CFRelease(sampleBuffer);
@@ -439,8 +439,8 @@ static bool CopyNV12VideoFrameToNV12PixelBuffer(const webrtc::NV12BufferInterfac
             case webrtc::VideoFrameBuffer::Type::kNV12: {
                 CMSampleBufferRef sampleBuffer = [self createSampleBufferFromNV12Buffer:(webrtc::NV12BufferInterface *)frame->video_frame_buffer().get()];
                 if (sampleBuffer) {
-                    [layer enqueueSampleBuffer:sampleBuffer];
-                    [cloneLayer enqueueSampleBuffer:sampleBuffer];
+                    [layer.sampleBufferRenderer enqueueSampleBuffer:sampleBuffer];
+                    [cloneLayer.sampleBufferRenderer enqueueSampleBuffer:sampleBuffer];
 
                     CFRelease(sampleBuffer);
                 }
@@ -452,8 +452,8 @@ static bool CopyNV12VideoFrameToNV12PixelBuffer(const webrtc::NV12BufferInterfac
                     RTCCVPixelBuffer *pixelBuffer = (RTCCVPixelBuffer *)nativeBuffer;
                     CMSampleBufferRef sampleBuffer = [self createSampleBufferFromPixelBuffer:pixelBuffer.pixelBuffer];
                     if (sampleBuffer) {
-                        [layer enqueueSampleBuffer:sampleBuffer];
-                        [cloneLayer enqueueSampleBuffer:sampleBuffer];
+                        [layer.sampleBufferRenderer enqueueSampleBuffer:sampleBuffer];
+                        [cloneLayer.sampleBufferRenderer enqueueSampleBuffer:sampleBuffer];
 
                         CFRelease(sampleBuffer);
                     }

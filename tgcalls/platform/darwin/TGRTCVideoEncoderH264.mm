@@ -10,6 +10,7 @@
  */
 
 #import "TGRTCVideoEncoderH264.h"
+#include "system_wrappers/include/clock.h"
 
 #import <VideoToolbox/VideoToolbox.h>
 #include <atomic>
@@ -388,7 +389,7 @@ static bool TGRTCH264UsesLowLatencyRateControl(const webrtc::H264ProfileLevelId 
   if (self = [super init]) {
     _codecInfo = codecInfo;
     _screenContent = screenContent;
-    _bitrateAdjuster.reset(new webrtc::BitrateAdjuster(.5, .95));
+    _bitrateAdjuster.reset(new webrtc::BitrateAdjuster(webrtc::Clock::GetRealTimeClock(), .5, .95));
     _rebuildInStandardModeRequested.store(false);
     _packetizationMode = RTCH264PacketizationModeNonInterleaved;
     _profile_level_id =

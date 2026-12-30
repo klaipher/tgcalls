@@ -13,6 +13,7 @@
 #include "sdk/android/native_api/jni/jvm.h"
 #include "sdk/android/native_api/jni/scoped_java_ref.h"
 #include "sdk/android/native_api/video/video_source.h"
+#include "api/video/resolution.h"
 #include "api/video_codecs/builtin_video_encoder_factory.h"
 #include "api/video_codecs/builtin_video_decoder_factory.h"
 #include "pc/video_track_source_proxy.h"
@@ -65,8 +66,9 @@ public:
 
     CodecSupport QueryCodecSupport(
             const webrtc::SdpVideoFormat& format,
-            std::optional<std::string> scalability_mode) const override {
-        return main_factory->QueryCodecSupport(format, scalability_mode);
+            std::optional<std::string> scalability_mode,
+            std::optional<webrtc::Resolution> resolution) const override {
+        return main_factory->QueryCodecSupport(format, scalability_mode, resolution);
     }
 };
 
@@ -216,8 +218,9 @@ public:
         return _inner->GetSupportedFormats();
     }
 
-    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, bool referenceScaling) const override {
-        return _inner->QueryCodecSupport(format, referenceScaling);
+    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, bool referenceScaling,
+                                   std::optional<webrtc::Resolution> resolution) const override {
+        return _inner->QueryCodecSupport(format, referenceScaling, resolution);
     }
 
     std::unique_ptr<webrtc::VideoDecoder> Create(const webrtc::Environment &env, const webrtc::SdpVideoFormat &format) override {

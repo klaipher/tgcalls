@@ -42,6 +42,23 @@ private:
 
 void configureDebugLogging(webrtc::LoggingSeverity debugBuildSeverity);
 
+// The sink of a call comes and goes while the process keeps logging. WebRTC's replacement for these calls, LoggingConfig,
+// is fixed once the first line is logged and cannot remove a sink, so the deprecated calls stay, here only.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+inline void addCallLogSink(webrtc::LogSink *sink, webrtc::LoggingSeverity severity) {
+	webrtc::LogMessage::AddLogToStream(sink, severity);
+}
+
+inline void removeCallLogSink(webrtc::LogSink *sink) {
+	webrtc::LogMessage::RemoveLogToStream(sink);
+}
+
+inline void setCallLogToStderr(bool logToStderr) {
+	webrtc::LogMessage::SetLogToStderr(logToStderr);
+}
+#pragma clang diagnostic pop
+
 } // namespace tgcalls
 
 #endif

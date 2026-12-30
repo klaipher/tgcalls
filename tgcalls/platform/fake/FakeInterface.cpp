@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "absl/strings/match.h"
+#include "api/video/resolution.h"
 #include "api/environment/environment.h"
 #include "api/video_codecs/builtin_video_encoder_factory.h"
 #include "api/video_codecs/builtin_video_decoder_factory.h"
@@ -99,8 +100,9 @@ class IosOrderVideoEncoderFactory : public webrtc::VideoEncoderFactory {
     return iosLikeFormatOrder(_inner->GetImplementations());
   }
   CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat& format,
-                                 std::optional<std::string> scalability_mode) const override {
-    return _inner->QueryCodecSupport(format, scalability_mode);
+                                 std::optional<std::string> scalability_mode,
+                                 std::optional<webrtc::Resolution> resolution) const override {
+    return _inner->QueryCodecSupport(format, scalability_mode, resolution);
   }
   std::unique_ptr<webrtc::VideoEncoder> Create(const webrtc::Environment &env, const webrtc::SdpVideoFormat &format) override {
     return _inner->Create(env, format);
@@ -120,8 +122,9 @@ class IosOrderVideoDecoderFactory : public webrtc::VideoDecoderFactory {
   std::vector<webrtc::SdpVideoFormat> GetSupportedFormats() const override {
     return iosLikeFormatOrder(_inner->GetSupportedFormats());
   }
-  CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat& format, bool reference_scaling) const override {
-    return _inner->QueryCodecSupport(format, reference_scaling);
+  CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat& format, bool reference_scaling,
+                                 std::optional<webrtc::Resolution> resolution) const override {
+    return _inner->QueryCodecSupport(format, reference_scaling, resolution);
   }
   std::unique_ptr<webrtc::VideoDecoder> Create(const webrtc::Environment& env,
                                                const webrtc::SdpVideoFormat& format) override {
@@ -175,8 +178,9 @@ class CountingVideoDecoderFactory : public webrtc::VideoDecoderFactory {
   explicit CountingVideoDecoderFactory(std::unique_ptr<webrtc::VideoDecoderFactory> inner) : _inner(std::move(inner)) {}
 
   std::vector<webrtc::SdpVideoFormat> GetSupportedFormats() const override { return _inner->GetSupportedFormats(); }
-  CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat& format, bool reference_scaling) const override {
-    return _inner->QueryCodecSupport(format, reference_scaling);
+  CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat& format, bool reference_scaling,
+                                 std::optional<webrtc::Resolution> resolution) const override {
+    return _inner->QueryCodecSupport(format, reference_scaling, resolution);
   }
   std::unique_ptr<webrtc::VideoDecoder> Create(const webrtc::Environment& env,
                                                const webrtc::SdpVideoFormat& format) override {

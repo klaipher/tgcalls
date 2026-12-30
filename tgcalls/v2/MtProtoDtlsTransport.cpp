@@ -1,4 +1,5 @@
 #include "v2/MtProtoDtlsTransport.h"
+#include <span>
 
 #include "EncryptedConnection.h"
 
@@ -75,9 +76,9 @@ int MtProtoDtlsTransport::SendPacket(const char *data, size_t len, const webrtc:
     webrtc::CopyOnWriteBuffer buffer;
     if (flags == 0) {
         uint32_t magic = kSctpMagic;
-        buffer.AppendData((const unsigned char *)&magic, 4);
+        buffer.Append(std::span((const unsigned char *)&magic, 4));
     }
-    buffer.AppendData((const unsigned char *)data, len);
+    buffer.Append(std::span((const unsigned char *)data, len));
 
     const auto encryptedPacket = _transportEncryption->prepareForSendingRawMessage(buffer, false);
     if (!encryptedPacket) {

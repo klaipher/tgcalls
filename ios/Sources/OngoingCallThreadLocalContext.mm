@@ -530,7 +530,8 @@ public:
                 clockDrift,
                 currentMicLevel,
                 keyPressed,
-                newMicLevel
+                newMicLevel,
+                std::nullopt
             );
         });
         return 0;
@@ -1817,7 +1818,11 @@ static void installConsoleCallLogSinkIfRequested() {
         const char *value = getenv("TG_LOG_TO_CONSOLE");
         if (value != NULL && strcmp(value, "1") == 0) {
             static ConsoleCallLogSink *sink = new ConsoleCallLogSink();
+            // Debug builds only: a sink for the life of the process, added after logging started (LoggingConfig is fixed by then).
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
             webrtc::LogMessage::AddLogToStream(sink, webrtc::LS_INFO);
+#pragma clang diagnostic pop
         }
     });
 #endif
@@ -2121,6 +2126,25 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
                     }
                 }];
             },
+            .remoteBatteryLevelIsLowUpdated = [weakSelf, queue](bool isLow) {
+                [queue dispatch:^{
+                    __strong OngoingCallThreadLocalContextWebrtc *strongSelf = weakSelf;
+                    if (strongSelf) {
+                        OngoingCallRemoteBatteryLevelWebrtc remoteBatteryLevel;
+                        if (isLow) {
+                            remoteBatteryLevel = OngoingCallRemoteBatteryLevelLow;
+                        } else {
+                            remoteBatteryLevel = OngoingCallRemoteBatteryLevelNormal;
+                        }
+                        if (strongSelf->_remoteBatteryLevel != remoteBatteryLevel) {
+                            strongSelf->_remoteBatteryLevel = remoteBatteryLevel;
+                            if (strongSelf->_stateChanged) {
+                                strongSelf->_stateChanged(strongSelf->_state, strongSelf->_videoState, strongSelf->_remoteVideoState, strongSelf->_remoteAudioState, strongSelf->_remoteBatteryLevel, strongSelf->_remotePreferredAspectRatio);
+                            }
+                        }
+                    }
+                }];
+            },
             .remoteMediaStateUpdated = [weakSelf, queue](tgcalls::AudioState audioState, tgcalls::VideoState videoState) {
                 [queue dispatch:^{
                     __strong OngoingCallThreadLocalContextWebrtc *strongSelf = weakSelf;
@@ -2155,25 +2179,6 @@ static void (*InternalVoipLoggingFunction)(NSString *) = NULL;
                         if (strongSelf->_remoteVideoState != remoteVideoState || strongSelf->_remoteAudioState != remoteAudioState) {
                             strongSelf->_remoteVideoState = remoteVideoState;
                             strongSelf->_remoteAudioState = remoteAudioState;
-                            if (strongSelf->_stateChanged) {
-                                strongSelf->_stateChanged(strongSelf->_state, strongSelf->_videoState, strongSelf->_remoteVideoState, strongSelf->_remoteAudioState, strongSelf->_remoteBatteryLevel, strongSelf->_remotePreferredAspectRatio);
-                            }
-                        }
-                    }
-                }];
-            },
-            .remoteBatteryLevelIsLowUpdated = [weakSelf, queue](bool isLow) {
-                [queue dispatch:^{
-                    __strong OngoingCallThreadLocalContextWebrtc *strongSelf = weakSelf;
-                    if (strongSelf) {
-                        OngoingCallRemoteBatteryLevelWebrtc remoteBatteryLevel;
-                        if (isLow) {
-                            remoteBatteryLevel = OngoingCallRemoteBatteryLevelLow;
-                        } else {
-                            remoteBatteryLevel = OngoingCallRemoteBatteryLevelNormal;
-                        }
-                        if (strongSelf->_remoteBatteryLevel != remoteBatteryLevel) {
-                            strongSelf->_remoteBatteryLevel = remoteBatteryLevel;
                             if (strongSelf->_stateChanged) {
                                 strongSelf->_stateChanged(strongSelf->_state, strongSelf->_videoState, strongSelf->_remoteVideoState, strongSelf->_remoteAudioState, strongSelf->_remoteBatteryLevel, strongSelf->_remotePreferredAspectRatio);
                             }
@@ -2852,56 +2857,6 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
             },
             .initialInputDeviceId = utf8(inputDeviceId),
             .initialOutputDeviceId = utf8(outputDeviceId),
-            .videoCapture = [_videoCapturer getInterface],
-            .outgoingAudioBitrateKbit = outgoingAudioBitrateKbit,
-            .dredFixedPacketLossPercent = dredFixedPacketLossPercent,
-            .dredReceiveEnabled = dredReceiveEnabled,
-            // Copied once per call: libopus reads the models in place for the call's encoders and decoders.
-            .opusDnnWeights = opusDnnWeights.length == 0 ? nullptr : std::make_shared<const std::vector<uint8_t>>(
-                static_cast<const uint8_t *>(opusDnnWeights.bytes),
-                static_cast<const uint8_t *>(opusDnnWeights.bytes) + opusDnnWeights.length),
-            .disableOutgoingAudioProcessing = disableOutgoingAudioProcessing,
-            .disableAudioInput = disableAudioInput,
-            .ios_enableSystemMute = enableSystemMute,
-            .videoContentType = _videoContentType,
-            .iosInAppScreencast = iosInAppScreencast,
-            .allowAv1ScreencastSending = allowAv1ScreencastSending,
-            .videoCodecPreferences = videoCodecPreferences,
-            .initialEnableNoiseSuppression = enableNoiseSuppression,
-            .requestMediaChannelDescriptions = [requestMediaChannelDescriptions](std::vector<uint32_t> const &ssrcs, std::function<void(std::vector<tgcalls::MediaChannelDescription> &&)> completion) -> std::shared_ptr<tgcalls::RequestMediaChannelDescriptionTask> {
-                NSMutableArray<NSNumber *> *mappedSsrcs = [[NSMutableArray alloc] init];
-                for (auto ssrc : ssrcs) {
-                    [mappedSsrcs addObject:[NSNumber numberWithUnsignedInt:ssrc]];
-                }
-                id<OngoingGroupCallMediaChannelDescriptionTask> task = requestMediaChannelDescriptions(mappedSsrcs, ^(NSArray<OngoingGroupCallMediaChannelDescription *> *channels) {
-                    std::vector<tgcalls::MediaChannelDescription> mappedChannels;
-                    for (OngoingGroupCallMediaChannelDescription *channel in channels) {
-                        tgcalls::MediaChannelDescription mappedChannel;
-                        switch (channel.type) {
-                            case OngoingGroupCallMediaChannelTypeAudio: {
-                                mappedChannel.type = tgcalls::MediaChannelDescription::Type::Audio;
-                                break;
-                            }
-                            case OngoingGroupCallMediaChannelTypeVideo: {
-                                mappedChannel.type = tgcalls::MediaChannelDescription::Type::Video;
-                                break;
-                            }
-                            default: {
-                                continue;
-                            }
-                        }
-                        mappedChannel.userId = channel.peerId;
-                        mappedChannel.audioSsrc = channel.audioSsrc;
-                        mappedChannel.videoInformation = channel.videoDescription.UTF8String ?: "";
-                        mappedChannels.push_back(std::move(mappedChannel));
-                    }
-
-                    completion(std::move(mappedChannels));
-                });
-
-                return std::make_shared<RequestMediaChannelDescriptionTaskImpl>(task);
-            },
-            .minOutgoingVideoBitrateKbit = minOutgoingVideoBitrateKbit,
             .createAudioDeviceModule = [weakSelf, queue, disableAudioInput, enableSystemMute, audioDeviceModule, broadcastAudioCore, onMutedSpeechActivityDetected = _onMutedSpeechActivityDetected](webrtc::TaskQueueFactory *taskQueueFactory) -> webrtc::scoped_refptr<webrtc::AudioDeviceModule> {
                 if (audioDeviceModule) {
                     // The shared root is not wrapped: broadcast audio there would overwrite every call on the device.
@@ -2942,6 +2897,56 @@ allowAv1ScreencastSending:(bool)allowAv1ScreencastSending {
                     return nullptr;
                 }
             },
+            .videoCapture = [_videoCapturer getInterface],
+            .outgoingAudioBitrateKbit = outgoingAudioBitrateKbit,
+            .dredFixedPacketLossPercent = dredFixedPacketLossPercent,
+            .dredReceiveEnabled = dredReceiveEnabled,
+            // Copied once per call: libopus reads the models in place for the call's encoders and decoders.,
+            .opusDnnWeights = opusDnnWeights.length == 0 ? nullptr : std::make_shared<const std::vector<uint8_t>>(
+                static_cast<const uint8_t *>(opusDnnWeights.bytes),
+                static_cast<const uint8_t *>(opusDnnWeights.bytes) + opusDnnWeights.length),
+            .disableOutgoingAudioProcessing = disableOutgoingAudioProcessing,
+            .disableAudioInput = disableAudioInput,
+            .ios_enableSystemMute = enableSystemMute,
+            .videoContentType = _videoContentType,
+            .iosInAppScreencast = iosInAppScreencast,
+            .allowAv1ScreencastSending = allowAv1ScreencastSending,
+            .initialEnableNoiseSuppression = enableNoiseSuppression,
+            .videoCodecPreferences = videoCodecPreferences,
+            .requestMediaChannelDescriptions = [requestMediaChannelDescriptions](std::vector<uint32_t> const &ssrcs, std::function<void(std::vector<tgcalls::MediaChannelDescription> &&)> completion) -> std::shared_ptr<tgcalls::RequestMediaChannelDescriptionTask> {
+                NSMutableArray<NSNumber *> *mappedSsrcs = [[NSMutableArray alloc] init];
+                for (auto ssrc : ssrcs) {
+                    [mappedSsrcs addObject:[NSNumber numberWithUnsignedInt:ssrc]];
+                }
+                id<OngoingGroupCallMediaChannelDescriptionTask> task = requestMediaChannelDescriptions(mappedSsrcs, ^(NSArray<OngoingGroupCallMediaChannelDescription *> *channels) {
+                    std::vector<tgcalls::MediaChannelDescription> mappedChannels;
+                    for (OngoingGroupCallMediaChannelDescription *channel in channels) {
+                        tgcalls::MediaChannelDescription mappedChannel;
+                        switch (channel.type) {
+                            case OngoingGroupCallMediaChannelTypeAudio: {
+                                mappedChannel.type = tgcalls::MediaChannelDescription::Type::Audio;
+                                break;
+                            }
+                            case OngoingGroupCallMediaChannelTypeVideo: {
+                                mappedChannel.type = tgcalls::MediaChannelDescription::Type::Video;
+                                break;
+                            }
+                            default: {
+                                continue;
+                            }
+                        }
+                        mappedChannel.userId = channel.peerId;
+                        mappedChannel.audioSsrc = channel.audioSsrc;
+                        mappedChannel.videoInformation = channel.videoDescription.UTF8String ?: "";
+                        mappedChannels.push_back(std::move(mappedChannel));
+                    }
+
+                    completion(std::move(mappedChannels));
+                });
+
+                return std::make_shared<RequestMediaChannelDescriptionTaskImpl>(task);
+            },
+            .minOutgoingVideoBitrateKbit = minOutgoingVideoBitrateKbit,
             .onMutedSpeechActivityDetected = [weakSelf, queue](bool value) {
                 [queue dispatch:^{
                     __strong GroupCallThreadLocalContext *strongSelf = weakSelf;

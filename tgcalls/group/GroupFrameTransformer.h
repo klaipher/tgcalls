@@ -7,6 +7,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
+#include <span>
 
 #include "api/array_view.h"
 #include "api/frame_transformer_interface.h"
@@ -57,18 +58,18 @@ enum class FrameTransformerPayloadType {
 // and reports through `headerSize` how many leading bytes must stay in the
 // clear for the SFU to parse the packet.
 std::vector<uint8_t> calculateH264FramePlaintextHeaderSize(
-    webrtc::ArrayView<const uint8_t> frame, uint32_t &headerSize);
+    std::span<const uint8_t> frame, uint32_t &headerSize);
 
 // VP8: 10 plaintext bytes for a key frame (full uncompressed header), 1 for a
 // delta frame.
 std::vector<uint8_t> calculateVp8FramePlaintextHeaderSize(
-    webrtc::ArrayView<const uint8_t> frame, uint32_t &headerSize);
+    std::span<const uint8_t> frame, uint32_t &headerSize);
 
 // H264/H265 ciphertext must not contain a 3- or 4-byte NAL start code, or the
 // packetizer misparses the frame and the receiver cannot decrypt it. Always
 // true for non-H264 payload types.
 bool ValidateEncryptedFrame(FrameTransformerPayloadType payloadType,
-                            webrtc::ArrayView<uint8_t> frame,
+                            std::span<uint8_t> frame,
                             int plaintextPrefix);
 
 // The four payload transforms, factored out of FrameTransformer so callers that
@@ -81,7 +82,7 @@ bool ValidateEncryptedFrame(FrameTransformerPayloadType payloadType,
 std::vector<uint8_t> encryptGroupAudioFrame(
     GroupEncryptDecryptFunction const &transform,
     int64_t userId,
-    webrtc::ArrayView<const uint8_t> frame,
+    std::span<const uint8_t> frame,
     uint8_t audioLevel,
     bool hasSpeech);
 
@@ -91,7 +92,7 @@ std::vector<uint8_t> encryptGroupVideoFrame(
     GroupEncryptDecryptFunction const &transform,
     int64_t userId,
     FrameTransformerPayloadType payloadType,
-    webrtc::ArrayView<const uint8_t> frame);
+    std::span<const uint8_t> frame);
 
 // Decrypts and strips the trailer. When the extension flag bit is set, reports
 // the level/speech through the out-parameters and strips two bytes; when it is
@@ -101,7 +102,7 @@ std::vector<uint8_t> encryptGroupVideoFrame(
 std::vector<uint8_t> decryptGroupAudioFrame(
     GroupEncryptDecryptFunction const &transform,
     int64_t userId,
-    webrtc::ArrayView<const uint8_t> frame,
+    std::span<const uint8_t> frame,
     uint8_t *audioLevel,
     bool *hasSpeech,
     bool *hadExtension);
@@ -109,7 +110,7 @@ std::vector<uint8_t> decryptGroupAudioFrame(
 std::vector<uint8_t> decryptGroupVideoFrame(
     GroupEncryptDecryptFunction const &transform,
     int64_t userId,
-    webrtc::ArrayView<const uint8_t> frame);
+    std::span<const uint8_t> frame);
 
 class FrameTransformer : public webrtc::FrameTransformerInterface {
 public:

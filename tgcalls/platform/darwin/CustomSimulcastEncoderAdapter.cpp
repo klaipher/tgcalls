@@ -9,6 +9,7 @@
  */
 
 #include "CustomSimulcastEncoderAdapter.h"
+#include <span>
 
 #include <stdio.h>
 #include <string.h>
@@ -149,7 +150,7 @@ bool StreamQualityCompare(const webrtc::SimulcastStream& a,
 }
 
 void GetLowestAndHighestQualityStreamIndixes(
-    webrtc::ArrayView<webrtc::SimulcastStream> streams,
+    std::span<webrtc::SimulcastStream> streams,
     int* lowest_quality_stream_idx,
     int* highest_quality_stream_idx) {
   const auto lowest_highest_quality_streams =
@@ -365,7 +366,7 @@ int CustomSimulcastEncoderAdapter::InitEncode(
   int highest_quality_stream_idx = 0;
   if (!is_legacy_singlecast) {
     GetLowestAndHighestQualityStreamIndixes(
-        webrtc::ArrayView<SimulcastStream>(codec_.simulcastStream,
+        std::span<SimulcastStream>(codec_.simulcastStream,
                                         total_streams_count_),
         &lowest_quality_stream_idx, &highest_quality_stream_idx);
   }

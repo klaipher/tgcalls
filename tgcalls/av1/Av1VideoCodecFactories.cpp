@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "absl/strings/match.h"
+#include "api/video/resolution.h"
 #include "api/video_codecs/sdp_video_format.h"
 #include "media/base/media_constants.h"
 #include "modules/video_coding/codecs/av1/dav1d_decoder.h"
@@ -66,13 +67,14 @@ public:
     }
 
     CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format,
-                                   std::optional<std::string> scalabilityMode) const override {
+                                   std::optional<std::string> scalabilityMode,
+                                   std::optional<webrtc::Resolution> resolution) const override {
         if (IsAv1(format)) {
             CodecSupport support;
             support.is_supported = !scalabilityMode || *scalabilityMode == "L1T1";
             return support;
         }
-        return _inner->QueryCodecSupport(InnerFormat(_inner->GetSupportedFormats(), format), scalabilityMode);
+        return _inner->QueryCodecSupport(InnerFormat(_inner->GetSupportedFormats(), format), scalabilityMode, resolution);
     }
 
     std::unique_ptr<webrtc::VideoEncoder> Create(const webrtc::Environment &env, const webrtc::SdpVideoFormat &format) override {
@@ -100,13 +102,14 @@ public:
         return WithAv1Last(_inner->GetSupportedFormats());
     }
 
-    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, bool referenceScaling) const override {
+    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, bool referenceScaling,
+                                   std::optional<webrtc::Resolution> resolution) const override {
         if (IsAv1(format)) {
             CodecSupport support;
             support.is_supported = !referenceScaling;
             return support;
         }
-        return _inner->QueryCodecSupport(format, referenceScaling);
+        return _inner->QueryCodecSupport(format, referenceScaling, resolution);
     }
 
     std::unique_ptr<webrtc::VideoDecoder> Create(const webrtc::Environment &env,
@@ -129,8 +132,9 @@ public:
         return WithSdpDefaults(_inner->GetSupportedFormats());
     }
 
-    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, bool referenceScaling) const override {
-        return _inner->QueryCodecSupport(InnerFormat(_inner->GetSupportedFormats(), format), referenceScaling);
+    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, bool referenceScaling,
+                                   std::optional<webrtc::Resolution> resolution) const override {
+        return _inner->QueryCodecSupport(InnerFormat(_inner->GetSupportedFormats(), format), referenceScaling, resolution);
     }
 
     std::unique_ptr<webrtc::VideoDecoder> Create(const webrtc::Environment &env,
@@ -186,9 +190,10 @@ public:
     }
 
     CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format,
-                                   std::optional<std::string> scalabilityMode) const override {
+                                   std::optional<std::string> scalabilityMode,
+                                   std::optional<webrtc::Resolution> resolution) const override {
         return _inner->QueryCodecSupport(InnerH264LevelFormat(_inner->GetSupportedFormats(), format, _levelHex),
-                                         scalabilityMode);
+                                         scalabilityMode, resolution);
     }
 
     std::unique_ptr<webrtc::VideoEncoder> Create(const webrtc::Environment &env, const webrtc::SdpVideoFormat &format) override {
@@ -239,8 +244,9 @@ public:
         return _inner->GetImplementations();
     }
     CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format,
-                                   std::optional<std::string> scalabilityMode) const override {
-        return _inner->QueryCodecSupport(format, scalabilityMode);
+                                   std::optional<std::string> scalabilityMode,
+                                   std::optional<webrtc::Resolution> resolution) const override {
+        return _inner->QueryCodecSupport(format, scalabilityMode, resolution);
     }
     std::unique_ptr<webrtc::VideoEncoder> Create(const webrtc::Environment &env, const webrtc::SdpVideoFormat &format) override {
         if (IsAv1(format)) {
@@ -265,9 +271,10 @@ public:
         return WithH264Level(_inner->GetSupportedFormats(), _levelHex);
     }
 
-    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, bool referenceScaling) const override {
+    CodecSupport QueryCodecSupport(const webrtc::SdpVideoFormat &format, bool referenceScaling,
+                                   std::optional<webrtc::Resolution> resolution) const override {
         return _inner->QueryCodecSupport(InnerH264LevelFormat(_inner->GetSupportedFormats(), format, _levelHex),
-                                         referenceScaling);
+                                         referenceScaling, resolution);
     }
 
     std::unique_ptr<webrtc::VideoDecoder> Create(const webrtc::Environment &env,
