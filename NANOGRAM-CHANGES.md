@@ -7,6 +7,13 @@ implementation for iOS and macOS: the former `nanogram-mac` branch is merged int
 First version, assembled from commit subjects and the iOS repository's `docs/subsystems/tgcalls/`. Entries marked
 (check) were not re-verified against the code.
 
+### iOS call video drawing
+- What: The iOS Metal video view requests a draw for a new frame or changed layout. Rendering remains independently switchable.
+- Why: Avoid display callbacks while the picture is unchanged. Draw the first frame even with a zero timestamp.
+- Where: `tgcalls/platform/darwin/VideoMetalView.mm` (`5c9e7be35`).
+- Upstream: yes, the change is local to Apple platforms.
+- Sync: Exercise the clone view, the frame held during rotation, off-window restoration and the enabled property. Run test_shared_energy.py in the iOS repository.
+
 ### Bridge: nullability and buffer sizes in the headers (2026-12-30)
 - What: the public headers state nullability for every pointer and the length of every byte buffer; the Objective-C sources have no implicit nullable to nonnull conversion.
 - Where: `ios/` and `macos/PublicHeaders/TgVoipWebrtc`, `OngoingCallThreadLocalContext.mm` (`utf8()`), `tgcalls/platform/darwin/{RTCH265ProfileLevelId,VideoCapturerInterfaceImpl}.mm`.

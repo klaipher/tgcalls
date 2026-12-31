@@ -7,6 +7,8 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- 2026-12-31 (5c9e7be35) The iOS Metal video view requests a draw for a new frame or changed layout. Rendering remains independently switchable.
+
 - **The Mac package compiles without a warning in Xcode** (2026-12-31). Xcode also asks for `-Wshorten-64-to-32`: eight
   sizes and times that fit 32 bits are converted explicitly. `Package.swift` reads WebRTC's headers as system headers.
 - **No deprecated calls left** (2026-12-30), so the apps need no deprecation exception for this tree.
