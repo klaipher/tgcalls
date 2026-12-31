@@ -302,7 +302,7 @@ void CustomDcSctpSocket::SendInit() {
           ZeroChecksumAlternateErrorDetectionMethod::None(),
       params_builder);
   InitChunk init(/*initiate_tag=*/connect_params_.verification_tag,
-                 /*a_rwnd=*/options_.max_receiver_window_buffer_size,
+                 /*a_rwnd=*/static_cast<uint32_t>(options_.max_receiver_window_buffer_size),
                  options_.announced_maximum_outgoing_streams,
                  options_.announced_maximum_incoming_streams,
                  connect_params_.initial_tsn, params_builder.Build());
@@ -356,7 +356,8 @@ std::vector<uint8_t> CustomDcSctpSocket::GenerateConnectionToken(
       options.zero_checksum_alternate_error_detection_method !=
           ZeroChecksumAlternateErrorDetectionMethod::None(),
       params_builder);
-  InitChunk init(verification_tag, options.max_receiver_window_buffer_size,
+  InitChunk init(verification_tag,
+                 static_cast<uint32_t>(options.max_receiver_window_buffer_size),
                  options.announced_maximum_outgoing_streams,
                  options.announced_maximum_incoming_streams, initial_tsn,
                  params_builder.Build());
@@ -697,14 +698,15 @@ std::optional<Metrics> CustomDcSctpSocket::GetMetrics() const {
   // Note: `metrics_` has some pre-calculated (negotiated) values set already.
   Metrics metrics = metrics_;
   metrics.cwnd_bytes = tcb_->cwnd();
-  metrics.srtt_ms = tcb_->current_srtt().ms();
+  metrics.srtt_ms = static_cast<int>(tcb_->current_srtt().ms());
   size_t packet_payload_size =
       options_.mtu - SctpPacket::kHeaderSize - DataChunk::kHeaderSize;
   metrics.unack_data_count =
       tcb_->retransmission_queue().unacked_items() +
       (send_queue_.total_buffered_amount() + packet_payload_size - 1) /
           packet_payload_size;
-  metrics.peer_rwnd_bytes = tcb_->retransmission_queue().rwnd();
+  metrics.peer_rwnd_bytes =
+      static_cast<uint32_t>(tcb_->retransmission_queue().rwnd());
   metrics.rtx_packets_count = tcb_->retransmission_queue().rtx_packets_count();
   metrics.rtx_bytes_count = tcb_->retransmission_queue().rtx_bytes_count();
 
@@ -1346,7 +1348,7 @@ void CustomDcSctpSocket::HandleInit(const CommonHeader& /* header */,
                           params_builder);
 
   InitAckChunk init_ack(/*initiate_tag=*/my_verification_tag,
-                        options_.max_receiver_window_buffer_size,
+                        static_cast<uint32_t>(options_.max_receiver_window_buffer_size),
                         options_.announced_maximum_outgoing_streams,
                         options_.announced_maximum_incoming_streams,
                         my_initial_tsn, params_builder.Build());

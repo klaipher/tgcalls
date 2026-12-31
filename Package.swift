@@ -134,8 +134,14 @@ let package = Package(
     cxxLanguageStandard: .cxx20
 )
 
+// WebRTC's headers are another project's: the compiler reads them as system headers, our own files keep every warning.
+let webrtcHeaders = [
+    "absl", "api", "audio", "base", "call", "common_audio", "common_video", "logging", "media", "modules", "net", "p2p", "pc",
+    "rtc_base", "sdk", "system_wrappers", "video",
+].map { "--system-header-prefix=" + $0 + "/" }
+
 // Every warning is an error, except parameters that interface implementations and callbacks do not need.
-let warningsAreErrors = ["-Wall", "-Wextra", "-Werror=all", "-Werror=extra", "-Werror=deprecated-declarations", "-Wno-unused-parameter"]
+let warningsAreErrors = webrtcHeaders + ["-Wall", "-Wextra", "-Werror=all", "-Werror=extra", "-Werror=deprecated-declarations", "-Wno-unused-parameter"]
 for target in package.targets where target.name == "TgVoipWebrtc" {
     target.cSettings = (target.cSettings ?? []) + [.unsafeFlags(warningsAreErrors)]
     target.cxxSettings = (target.cxxSettings ?? []) + [.unsafeFlags(warningsAreErrors)]

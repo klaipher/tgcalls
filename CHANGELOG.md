@@ -7,6 +7,8 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- **The Mac package compiles without a warning in Xcode** (2026-12-31). Xcode also asks for `-Wshorten-64-to-32`: eight
+  sizes and times that fit 32 bits are converted explicitly. `Package.swift` reads WebRTC's headers as system headers.
 - **No deprecated calls left** (2026-12-30), so the apps need no deprecation exception for this tree.
   - Spans for `CopyOnWriteBuffer` and `ArrayView`, `CreateUninitializedWithSize`, `CreateFromRfc4572`,
     `SetFrameTransformer`, the sample buffer layer's renderer, the recorded-audio overload with a capture time.

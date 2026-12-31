@@ -226,7 +226,7 @@ CommonFormats ComputeCommonFormats(
 	if (!myEncoderFormat.name.empty()) {
 		const auto i = std::find(begin(result.list), end(result.list), myEncoderFormat);
 		assert(i != end(result.list));
-		result.myEncoderIndex = (i - begin(result.list));
+		result.myEncoderIndex = static_cast<int>(i - begin(result.list));
 	}
 
 	for (const auto &format : result.list) {

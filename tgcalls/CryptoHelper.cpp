@@ -30,7 +30,7 @@ void AesProcessCtr(MemorySpan from, void *to, AesKeyIv &&aesKeyIv) {
 	auto aes = AES_KEY();
 	AES_set_encrypt_key(
 		reinterpret_cast<const unsigned char*>(aesKeyIv.key.data()),
-		aesKeyIv.key.size() * CHAR_BIT,
+		static_cast<unsigned int>(aesKeyIv.key.size() * CHAR_BIT),
 		&aes);
 
 	unsigned char ecountBuf[16] = { 0 };

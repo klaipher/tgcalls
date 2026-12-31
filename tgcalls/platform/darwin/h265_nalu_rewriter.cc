@@ -141,7 +141,7 @@ bool H265AvccBufferWriter::WriteNalu(const uint8_t* data, size_t data_size) {
     return false;
   }
   // Write length header, which needs to be big endian.
-  uint32_t big_endian_length = CFSwapInt32HostToBig(data_size);
+  uint32_t big_endian_length = CFSwapInt32HostToBig(static_cast<uint32_t>(data_size));
   memcpy(start_ + offset_, &big_endian_length, sizeof(big_endian_length));
   offset_ += sizeof(big_endian_length);
   // Write data.

@@ -19,7 +19,7 @@ public:
     CallAudioTapSlot();
     ~CallAudioTapSlot();
 
-    void push(uint32_t ssrc, const int16_t *interleaved, size_t frames, size_t channels, uint32_t sampleRate);
+    void push(uint32_t ssrc, const int16_t * _Nonnull interleaved, size_t frames, size_t channels, uint32_t sampleRate);
 
     void setEnabled(bool enabled);
     NSArray<OngoingCallIncomingAudio *> * _Nonnull drain();
