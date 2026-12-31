@@ -73,6 +73,8 @@ private:
     bool _didStartWaitingForLayout;
     CGSize _videoFrameSize;
     int64_t _lastFrameTimeNs;
+    BOOL _hasRenderedFrame;
+    BOOL _enabled;
     
     CGSize _currentSize;
     std::shared_ptr<VideoRendererAdapterImpl> _sink;
@@ -165,11 +167,28 @@ private:
 }
 
 - (BOOL)isEnabled {
-    return !_metalView.paused;
+    return _enabled;
 }
 
 - (void)setEnabled:(BOOL)enabled {
-    _metalView.paused = !enabled;
+    if (_enabled != enabled) {
+        _enabled = enabled;
+        [self requestFrameDisplay];
+    }
+}
+
+- (void)requestFrameDisplay {
+    if (self.isEnabled && _videoFrame && (!_hasRenderedFrame || _videoFrame.timeStampNs != _lastFrameTimeNs)) {
+        [_metalView setNeedsDisplay];
+    }
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (self.window) {
+        _hasRenderedFrame = NO;
+        [self requestFrameDisplay];
+    }
 }
 
 - (UIViewContentMode)videoContentMode {
@@ -208,7 +227,9 @@ private:
     _metalView = [VideoMetalView createMetalView:self.bounds];
     _metalView.delegate = self;
     _metalView.contentMode = UIViewContentModeScaleToFill;
-    _metalView.preferredFramesPerSecond = 30;
+    _enabled = YES;
+    _metalView.paused = YES;
+    _metalView.enableSetNeedsDisplay = YES;
     [self addSubview:_metalView];
     _videoFrameSize = CGSizeZero;
 }
@@ -237,6 +258,7 @@ private:
             _stashedVideoFrame = nil;
         }
     }
+    [self requestFrameDisplay];
 }
 
 #pragma mark - MTKViewDelegate methods
@@ -245,7 +267,7 @@ private:
     NSAssert(view == _metalView, @"Receiving draw callbacks from foreign instance.");
     RTCVideoFrame *videoFrame = _videoFrame;
     // Skip rendering if we've already rendered this frame.
-    if (!videoFrame || videoFrame.timeStampNs == _lastFrameTimeNs) {
+    if (!self.isEnabled || !videoFrame || (_hasRenderedFrame && videoFrame.timeStampNs == _lastFrameTimeNs)) {
         return;
     }
     
@@ -321,15 +343,19 @@ private:
     
     [renderer drawFrame:videoFrame];
     _lastFrameTimeNs = videoFrame.timeStampNs;
+    _hasRenderedFrame = YES;
 }
 
 - (void)mtkView:(MTKView *)view drawableSizeWillChange:(CGSize)size {
+    _hasRenderedFrame = NO;
+    [self requestFrameDisplay];
 }
 
 #pragma mark -
 
 - (void)setRotationOverride:(NSValue *)rotationOverride {
     _rotationOverride = rotationOverride;
+    _hasRenderedFrame = NO;
     
     _metalView.drawableSize = [self drawableSize];
     [self setNeedsLayout];
@@ -338,11 +364,7 @@ private:
 - (RTCVideoRotation)frameRotation {
     if (_rotationOverride) {
         RTCVideoRotation rotation;
-        if (@available(iOS 11, *)) {
-            [_rotationOverride getValue:&rotation size:sizeof(rotation)];
-        } else {
-            [_rotationOverride getValue:&rotation];
-        }
+        [_rotationOverride getValue:&rotation size:sizeof(rotation)];
         return rotation;
     }
     
@@ -410,11 +432,14 @@ private:
                 _stashedVideoFrame = frame;
                 _didStartWaitingForLayout = true;
                 _isWaitingForLayoutFrameCount = 5;
+                [self setNeedsLayout];
                 return;
             }
         }
     }
+    _stashedVideoFrame = nil;
     _videoFrame = frame;
+    [self requestFrameDisplay];
 }
 
 - (std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>>)getSink {
