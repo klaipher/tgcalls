@@ -7,6 +7,8 @@ moved under their date when the app repositories pin them.
 
 ## Unreleased
 
+- 2027-01-01 (`b1956b2`). Signaling reads codec parameters by reference and copies the trivial media state without a move. No change in behaviour.
+
 - 2027-01-01 (`cbbf6ea6e`). Call setup checks RTP extension identifiers before accepting the negotiation.
 
 - 2026-12-31 (5c9e7be35) The iOS Metal video view requests a draw for a new frame or changed layout. Rendering remains independently switchable.
