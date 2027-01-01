@@ -7,6 +7,11 @@ implementation for iOS and macOS: the former `nanogram-mac` branch is merged int
 First version, assembled from commit subjects and the iOS repository's `docs/subsystems/tgcalls/`. Entries marked
 (check) were not re-verified against the code.
 
+### Call extension identifiers
+
+- The v2 signaling reader accepts integral IDs supported by WebRTC. This keeps call setup consistent on all three clients (`cbbf6ea6e`).
+- Suitable for upstream. Keep the checked WebRTC factory on sync and run the RTP source guard and the compile-time boundary checks in `Signaling.cpp`.
+
 ### iOS call video drawing
 - What: The iOS Metal video view requests a draw for a new frame or changed layout. Rendering remains independently switchable.
 - Why: Avoid display callbacks while the picture is unchanged. Draw the first frame even with a zero timestamp.
