@@ -127,6 +127,23 @@ json11::Json::object RtpExtension_serialize(webrtc::RtpExtension const &rtpExten
     return object;
 }
 
+static constexpr std::optional<webrtc::RtpHeaderExtensionId> parseExtensionId(double value) {
+    if (!(value >= webrtc::RtpHeaderExtensionId::kMinId.value() &&
+          value <= webrtc::RtpHeaderExtensionId::kMaxId.value())) {
+        return std::nullopt;
+    }
+    const int integer = static_cast<int>(value);
+    if (value != static_cast<double>(integer)) {
+        return std::nullopt;
+    }
+    return webrtc::RtpHeaderExtensionId::Create(integer);
+}
+
+static_assert(!parseExtensionId(-1) && !parseExtensionId(0) && !parseExtensionId(1.5));
+static_assert(parseExtensionId(1)->value() == 1 && parseExtensionId(255)->value() == 255);
+static_assert(!parseExtensionId(256) && !parseExtensionId(std::numeric_limits<double>::infinity()));
+static_assert(!parseExtensionId(std::numeric_limits<double>::quiet_NaN()));
+
 std::optional<webrtc::RtpExtension> RtpExtension_parse(json11::Json::object const &object) {
     const auto id = object.find("id");
     if (id == object.end() || !id->second.is_number()) {
@@ -140,7 +157,12 @@ std::optional<webrtc::RtpExtension> RtpExtension_parse(json11::Json::object cons
         return std::nullopt;
     }
 
-    return webrtc::RtpExtension(uri->second.string_value(), webrtc::RtpHeaderExtensionId(id->second.int_value()));
+    const auto extensionId = parseExtensionId(id->second.number_value());
+    if (!extensionId) {
+        RTC_LOG(LS_ERROR) << "Signaling: invalid RTP extension id";
+        return std::nullopt;
+    }
+    return webrtc::RtpExtension(uri->second.string_value(), *extensionId);
 }
 
 json11::Json::object PayloadType_serialize(PayloadType const &payloadType) {
