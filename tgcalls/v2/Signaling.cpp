@@ -180,7 +180,7 @@ json11::Json::object PayloadType_serialize(PayloadType const &payloadType) {
     object.insert(std::make_pair("feedbackTypes", json11::Json(std::move(feedbackTypes))));
 
     json11::Json::object parameters;
-    for (auto it : payloadType.parameters) {
+    for (const auto &it : payloadType.parameters) {
         parameters.insert(std::make_pair(it.first, json11::Json(it.second)));
     }
     object.insert(std::make_pair("parameters", json11::Json(std::move(parameters))));
@@ -849,7 +849,7 @@ std::optional<Message> Message::parse(const std::vector<uint8_t> &data) {
             return std::nullopt;
         }
         Message message;
-        message.data = std::move(parsed.value());
+        message.data = *parsed;
         return message;
     } else {
         RTC_LOG(LS_ERROR) << "Signaling: unknown message type " << type->second.string_value();
